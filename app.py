@@ -148,7 +148,13 @@ def _canonical_local_cookie_url(
     url: str,
     *,
     auth_session_present: bool = False,
+    top_level_navigation: bool = False,
 ) -> Optional[str]:
+    # Only a direct browser navigation may switch cookie hosts. Embedded
+    # documents must retain the origin selected by the Platform wrapper (CSP
+    # and postMessage), as must their assets and API requests (same-origin).
+    if not top_level_navigation:
+        return None
     # Keep the incoming host when it already carries the verified auth
     # session. Redirecting an authenticated localhost request to 127.0.0.1
     # would cross the browser's cookie-host boundary and turn the user into a
@@ -218,6 +224,7 @@ def _load_core_blueprints() -> Dict[str, Optional[Blueprint]]:
 
         # Project/API layer.
         "projects_api_bp": _import_blueprint("routes.projects_api:bp"),
+        "reality_preview_bp": _import_blueprint("routes.reality_preview:bp"),
 
         # App-shell project routes.
         # Must be registered before routes.viewer because /project=<id>
@@ -870,6 +877,10 @@ def create_app() -> Flask:
             request.host,
             request.url,
             auth_session_present=bool(request.cookies.get(auth_cookie_name)),
+            top_level_navigation=(
+                request.headers.get("Sec-Fetch-Dest") == "document"
+                and not _request_allows_embed()
+            ),
         )
         if target is None:
             return None
@@ -925,6 +936,7 @@ def create_app() -> Flask:
     # 2. Shell routes next, so /project=<id> renders chat_viewer.html.
     # 3. Viewer routes after shell routes, so /ui/project/... renders iframe workspaces.
     _register_bp(app, core.get("projects_api_bp"), "projects_api_bp")
+    _register_bp(app, core.get("reality_preview_bp"), "reality_preview_bp")
     _register_bp(app, core.get("ui_projects_bp"), "ui_projects_bp")
     _register_bp(app, core.get("viewer_bp"), "viewer_bp")
 

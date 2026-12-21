@@ -1,0 +1,53 @@
+.site-boundary {
+  border:1px solid #d5e0ed;background:white;color:#193555;width:min(950px,95vw);max-width:95vw;
+  max-height:94dvh;padding:0;border-radius:14px;box-shadow:0 15px 70px #11264145;
+  font:14px/1.45 system-ui,sans-serif;overscroll-behavior:contain
+}
+.site-boundary::backdrop{background:#10274370;backdrop-filter:blur(2px)}
+.site-boundary *{box-sizing:border-box}
+.site-boundary [hidden],#siteBoundaryBtn[hidden]{display:none!important}
+.site-boundary :is(header,footer,.boundary-actions,.boundary-zoom,label){display:flex;align-items:center;gap:8px}
+.site-boundary header,.site-boundary footer{padding:14px 18px;position:sticky;z-index:2;background:white}
+.site-boundary header{top:0;border-bottom:1px solid #dfe7ef}
+.site-boundary header div,.site-boundary strong{margin-right:auto}
+.site-boundary footer{bottom:0;border-top:1px solid #dfe7ef}
+.site-boundary h2{margin:0;font:650 20px/1.3 system-ui}
+.site-boundary small{font-weight:600;letter-spacing:1px;color:#1864c7;font-size:10px}
+.site-boundary h3{margin:14px 0 4px;font-size:15px}
+.site-boundary h3:first-of-type{margin-top:0}
+.site-boundary p{color:#48647e;margin:4px 0 10px;font-size:13px}
+.site-boundary .boundary-work{display:grid;grid-template-columns:1fr 300px;min-height:320px;height:min(570px,65dvh)}
+.site-boundary aside{padding:16px;overflow:auto;scrollbar-width:thin}
+.site-boundary label{margin:6px 0;font-size:13px;justify-content:space-between}
+.site-boundary :is(button,input,select){color:#204164;background:#fff;border:1px solid #c8d7e8;border-radius:6px;min-height:34px;padding:5px 9px;font:inherit}
+.site-boundary :is(input,select){width:53%;min-width:0}
+.site-boundary label:has([name=confirm]){justify-content:start}
+.site-boundary input[type=checkbox]{width:17px;min-height:17px}
+.site-boundary button{cursor:pointer;font-weight:550;font-size:13px}
+.site-boundary button:hover{background:#edf5ff;border-color:#6594d0}
+.site-boundary button:disabled{opacity:.52;cursor:default}
+.site-boundary [data-file]{width:100%;margin-bottom:8px}
+.site-boundary [data-save]{background:#1266cd;color:white;border:0;padding:9px 14px}
+.site-boundary [data-save]:hover{background:#095bb2}
+.site-boundary .boundary-map {position:relative;background:#eff4f9;overflow:hidden;isolation:isolate}
+.site-boundary .boundary-map svg,.boundary-tiles{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+.site-boundary circle{cursor:move}
+.boundary-tiles{background-image:linear-gradient(to right,#cfdae5 1px,transparent 1px),linear-gradient(to bottom,#cfdae5 1px,transparent 1px)}
+.boundary-tiles iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
+.site-boundary .boundary-notice{display:flex;align-items:center;gap:6px;position:absolute;top:52px;left:10px;right:10px;pointer-events:none}
+.site-boundary .boundary-notice span:not(:empty){border-radius:5px;background:#ffffffef;padding:5px 8px;font-size:12px}
+.site-boundary .boundary-notice button{pointer-events:auto}
+.site-boundary .boundary-zoom{position:absolute;top:10px;left:10px;gap:3px}
+.site-boundary .boundary-zoom button{min-width:34px;box-shadow:0 2px 6px #1935551c}
+.site-boundary .boundary-status:not(:empty),.site-boundary [data-result]{border-radius:5px;background:#fff4db;color:#79410b;padding:8px;margin-top:8px}
+.site-boundary [data-result]{background:#edf6fb;color:#225577}
+.site-boundary .boundary-credit,.site-boundary .boundary-scale{position:absolute;bottom:0;background:#ffffffec;font-size:11px;color:#1b3d5f;padding:2px 4px}
+.site-boundary .boundary-credit{right:0}
+.site-boundary .boundary-credit a{color:inherit}
+@media(max-width:500px){.site-boundary .boundary-scale{bottom:24px}}
+.site-boundary .boundary-scale{left:10px;bottom:8px;border-bottom:2px solid #193555;text-align:center}
+@media(max-width:720px){
+  .site-boundary .boundary-work{grid-template-columns:1fr;grid-template-rows:36dvh auto;height:auto}
+  .site-boundary footer{flex-wrap:wrap}
+  .site-boundary header,.site-boundary footer,.site-boundary aside{padding:10px}
+}

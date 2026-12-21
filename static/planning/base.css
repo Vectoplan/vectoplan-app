@@ -1,0 +1,52 @@
+/* Studio chrome is independent of the technical pen colours of the sheet. */
+.cad-app {
+  --rail:56px; --dock:clamp(328px,22vw,390px); --bar:0px; --header:50px; --split:50%;
+  --st-base:#f7f9fc; --st-panel:#fff; --st-line:#d2dce8; --st-text:#172b44;
+  --st-soft:#435873; --st-blue:var(--accent); --st-amber:#ffbd62;
+  grid-template-areas:"header header" "workspace dock";
+  grid-template-columns:minmax(0,1fr) var(--dock);
+  grid-template-rows:auto minmax(0,1fr); background:var(--st-line);
+}
+.cad-app.studio-collapsed {grid-template-columns:minmax(0,1fr) 0}
+.studio-collapsed #studio-side {display:none}
+.studio-ui {
+  color-scheme:light; background:var(--st-panel); color:var(--st-text);
+  font-size:15px; font-variant-numeric:tabular-nums;
+}
+.studio-ui :is(button,input,select) {
+  font:inherit; min-width:0; color:var(--st-text); min-height:36px;
+  background:#fff; padding:5px 10px; border:1px solid var(--st-line); border-radius:6px;
+}
+.studio-ui :is(input:not([type=range]),select) {background:#fff}
+.studio-ui button:not(:disabled):hover,.studio-ui select:hover,
+.studio-ui input:is([type=number],[inputmode=decimal]):hover {background:#ecf4ff;border-color:#9bbcec}
+.studio-ui button:focus-visible,.studio-ui input:focus-visible {outline-color:var(--accent);outline-offset:0}
+.studio-ui button:disabled {opacity:.56}
+.studio-ui button:is([aria-pressed=true],.is-active) {background:var(--st-blue);color:white;border-color:#578dca}
+.studio-bar,.studio-spaces,.studio-commands,.studio-tabs,#design-actions,#preview-actions,
+.studio-active,.studio-heading {display:flex;align-items:center;gap:6px;min-width:0}
+.studio-bar {grid-area:header;position:relative;z-index:40;padding:5px 8px;gap:10px;border-bottom:1px solid var(--st-line)}
+.studio-bar .cad-toolbar-icon,.studio-active .cad-toolbar-icon,
+#studio-volume .cad-toolbar-icon {width:21px;height:21px;vertical-align:middle}
+.studio-bar button,.studio-active button,#studio-files summary {
+  display:inline-flex;align-items:center;justify-content:center;flex:none;padding:6px;min-width:36px;height:36px;
+  color:#304867;background:transparent;border:1px solid transparent;border-radius:6px
+}
+.studio-spaces,.studio-tabs {flex:none;gap:2px}
+.studio-spaces button {padding:6px 11px;gap:8px;font-weight:600}
+.studio-spaces button[aria-pressed=true] {background:#e8f1ff;color:#1152af;border-color:#cddfff}
+.studio-tabs {background:#f1f5fa;padding:2px;border-radius:7px}
+.studio-tabs button {font-size:15px;font-weight:600;min-width:41px;min-height:32px;height:32px}
+.studio-commands {flex:1;flex-wrap:wrap;gap:3px;padding-left:9px;border-left:1px solid var(--st-line)}
+.studio-commands>div {flex:none}
+.studio-side {grid-area:dock;border-left:1px solid var(--st-line);display:grid;min-height:0;grid-template-rows:auto minmax(0,calc(var(--outliner,37%) - 50px)) 6px minmax(0,1fr);overflow:hidden}
+.studio-side :is(.studio-tree,.studio-properties) {min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#9faec2 #eef3f8}
+.studio-heading {position:sticky;top:0;z-index:1;background:var(--st-base);justify-content:space-between;padding:8px 12px;min-height:38px;border-bottom:1px solid var(--st-line);font-weight:500}
+.studio-heading strong {font-weight:600}
+.studio-heading button,.studio-heading span {font-size:14px;color:var(--st-soft)}
+.studio-active {padding:7px 9px 7px 13px;border-bottom:1px solid var(--st-line);background:#f8fafd}
+.studio-active select {flex:1;font-weight:600}
+.studio-active>svg {color:#185aba}
+.studio-side .studio-tree {display:flex;flex-direction:column;overflow:hidden}
+#studio-objects {flex:1;overflow:auto;scroll-padding-block:41px;padding:0 6px 8px;scrollbar-width:thin}
+#studio-objects p {padding:5px 8px}

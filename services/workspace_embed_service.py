@@ -30,6 +30,7 @@ import math
 import os
 import threading
 import time
+import hmac
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, Mapping, Optional, Sequence
@@ -1032,12 +1033,12 @@ def _request_url_root(request_obj: Any = None) -> str:
 _LOOPBACK_BROWSER_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
-def _match_loopback_target_host(value: Any, request_obj: Any = None) -> str:
+def match_loopback_target_host(value: Any, request_obj: Any = None) -> str:
     """Keep local iframe hops on one browser site.
 
     Local development commonly opens the App through either ``localhost`` or
     ``127.0.0.1``. Cookies are host-bound, so mixing those names between App
-    and Editor turns the Editor session exchange into a third-party-cookie
+    and embedded services turns their session exchange into a third-party-cookie
     flow. Only the exact loopback allowlist may be substituted; arbitrary Host
     headers never influence configured public targets.
     """
@@ -1481,6 +1482,7 @@ def _map_project_view_params(
     if (
         not math.isfinite(latitude)
         or not math.isfinite(longitude)
+        or (abs(latitude) < .01 and abs(longitude) < .01)
         or latitude < -90.0
         or latitude > 90.0
         or longitude < -180.0
@@ -2413,10 +2415,8 @@ def _base_embed_params(
     if include_return_url and project_public_id:
         params["return_url"] = _absolute_app_url(_return_path(project_public_id), request_obj, prefer_request_host)
 
-    # The Editor's internal project map is the same geospatial workspace as
-    # the standalone Map tab.  Carry the WGS84 start view into both embeds so
-    # the Editor never falls back to OpenLayer's generic default coordinate.
-    if workspace in {WORKSPACE_MAP, WORKSPACE_EDITOR3D}:
+    # The map and both 3D views share a project location even before parcels exist.
+    if workspace in {WORKSPACE_MAP, WORKSPACE_EDITOR3D, WORKSPACE_CAD2D}:
         params.update(_map_project_view_params(project, project_payload))
 
     app_public_url = _app_public_base_url(request_obj, prefer_request_host)
@@ -2437,6 +2437,7 @@ def _base_embed_params(
             {
                 "workspace": WORKSPACE_EDITOR3D,
                 "app_project_id": project_public_id,
+                "core_project_id": "" if access.demo_mode or access.public_viewer else _core_project_id(project, project_payload),
                 "chunk_project_id": _safe_str(chunk.get("chunk_project_id"), "", 240),
                 "world_id": _safe_str(chunk.get("chunk_world_id"), "", 240),
                 "universe_id": _safe_str(chunk.get("chunk_universe_id"), "", 240),
@@ -2571,22 +2572,48 @@ def build_workspace_embed_result(
             params.update(base_params)  # Security contract overwrites every external value.
             params = _clean_query_params(params, allow_security_controls=True)
 
-        # A desktop shell remains an ancestor of every nested workspace frame.
-        # Forward only the exact, non-identity desktop marker so downstream
-        # services can extend frame-ancestors for the ephemeral loopback port.
+        # Presentation markers follow nested frames. Mobile does not opt into
+        # desktop's ephemeral loopback CSP allowance; origins stay configured.
         desktop_extras = _clean_extra_query_params(extra_params or {})
         if (
             _safe_str(desktop_extras.get("allow_embed"), "", 16) == "1"
-            and _safe_str(desktop_extras.get("client_source"), "", 40).lower() == "desktop"
+            and _safe_str(desktop_extras.get("client_source"), "", 40).lower() in {"desktop", "mobile"}
         ):
             params["allow_embed"] = "1"
-            params["client_source"] = "desktop"
+            params["client_source"] = _safe_str(desktop_extras.get("client_source"), "", 40).lower()
 
-        request_target_url = _match_loopback_target_host(
+        request_target_url = match_loopback_target_host(
             target.public_route_url,
             request_obj,
         )
         url = _append_query_params(request_target_url, params)
+        if url and normalized_workspace == WORKSPACE_LV and not (access.demo_mode or access.public_viewer):
+            secret = _config_str("VECTOPLAN_MODEL_KEY") or _config_str("VECTOPLAN_APP_CORE_SERVICE_API_KEY")
+            if secret:
+                account = getattr(project, "auth_account_id", None) or payload.get("auth_account_id")
+                owner = getattr(project, "auth_owner_user_id", None) or payload.get("auth_owner_user_id")
+                scope_id = f"account:{account}" if account else f"user:{owner}" if owner else f"project:{project_public_id}"
+                # Scope is stable across service key rotations. The signature below
+                # binds it to the authorized project, role and expiry.
+                from hashlib import sha256
+                tenant = sha256(f"vectoplan-costs-v1:{scope_id}".encode()).hexdigest()
+                mode = "view" if access.read_only or not access.can_edit else "manage" if access.can_manage else "edit"
+                grant = f"{tenant}.{mode}.{int(time.time()) + 4*3600}"
+                signature = hmac.digest(secret.encode(), f"lv-model-v1:{project_public_id}:{grant}".encode(), "sha256").hex()
+                url = urlsplit(url)._replace(fragment=f"model_access={grant}.{signature}").geturl()
+        editor_scene = normalized_workspace == WORKSPACE_EDITOR3D and not access.public_viewer and "vp_access_ticket" in params
+        if editor_scene:
+            core_project_id = _core_project_id(project, payload)
+        if url and (normalized_workspace == WORKSPACE_CAD2D or editor_scene) and not access.demo_mode and core_project_id:
+            # Fragment stays out of proxy logs and Referer. The service key never
+            # enters the browser. Bind the capability to the gated project and role.
+            secret = _config_str("VECTOPLAN_APP_CORE_SERVICE_API_KEY")
+            if secret:
+                mode = "rw" if access.can_edit and not access.read_only and (not editor_scene or access.can_command) else "ro"
+                expires = int(time.time()) + 4 * 3600
+                scope = f"cad-model-v1:{core_project_id}:{mode}:{expires}"
+                signature = hmac.digest(secret.encode(), scope.encode(), "sha256").hex()
+                url = urlsplit(url)._replace(fragment=f"cad_access={mode}.{expires}.{signature}").geturl()
         if not url:
             return failure("url_build_failed", 500, "The embed URL could not be built.", target=target)
 
@@ -2832,6 +2859,7 @@ __all__ = [
     "get_workspace_target_config",
     "get_workspace_embed_status",
     "is_external_workspace",
+    "match_loopback_target_host",
     "build_workspace_embed_result",
     "build_workspace_embed_url",
     "build_editor3d_embed_result",

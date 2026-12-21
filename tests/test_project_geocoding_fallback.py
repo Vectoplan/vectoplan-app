@@ -12,12 +12,12 @@ from services import project_service
 class ProjectGeocodingFallbackTests(unittest.TestCase):
     def test_suggest_route_removes_mapbox_attribution_for_fallback(self) -> None:
         item = {
-            "id": "fallback:berlin-default",
-            "source": "default_berlin",
-            "provider": "fallback/default_berlin",
+            "id": "fallback:munich-default",
+            "source": "default_munich",
+            "provider": "fallback/default_munich",
             "is_fallback": True,
-            "longitude": 13.405,
-            "latitude": 52.52,
+            "longitude": 11.576124,
+            "latitude": 48.137154,
         }
         app = Flask(__name__)
         with (
@@ -35,24 +35,24 @@ class ProjectGeocodingFallbackTests(unittest.TestCase):
         response, status_code = response_result
         payload = response.get_json()
         self.assertEqual(status_code, 200)
-        self.assertEqual(payload["provider"], "default_berlin")
+        self.assertEqual(payload["provider"], "default_munich")
         self.assertIsNone(payload["attribution"])
         self.assertIs(payload["fallback_used"], True)
 
-    def test_mapbox_selection_mismatch_is_allowed_only_for_marked_berlin_fallback(self) -> None:
+    def test_mapbox_selection_mismatch_is_allowed_only_for_marked_munich_fallback(self) -> None:
         fallback_result = {
-            "id": "fallback:berlin-default",
-            "mapbox_id": "fallback:berlin-default",
-            "label": "Berlin, Deutschland (Standardstandort)",
-            "address_text": "Berlin, Deutschland (Standardstandort)",
-            "longitude": 13.405,
-            "latitude": 52.52,
-            "x": 13.405,
-            "y": 52.52,
+            "id": "fallback:munich-default",
+            "mapbox_id": "fallback:munich-default",
+            "label": "Marienplatz, 80331 München (Standardstandort)",
+            "address_text": "Marienplatz, 80331 München (Standardstandort)",
+            "longitude": 11.576124,
+            "latitude": 48.137154,
+            "x": 11.576124,
+            "y": 48.137154,
             "coordinate_srid": "EPSG:4326",
             "source_crs_id": "EPSG:4326",
-            "provider": "fallback/default_berlin",
-            "source": "default_berlin",
+            "provider": "fallback/default_munich",
+            "source": "default_munich",
             "is_fallback": True,
         }
         payload = {
@@ -72,7 +72,7 @@ class ProjectGeocodingFallbackTests(unittest.TestCase):
                 "mapbox_geocode_address",
                 return_value={
                     "ok": True,
-                    "provider": "fallback/default_berlin",
+                    "provider": "fallback/default_munich",
                     "result": fallback_result,
                     "results": [fallback_result],
                 },
@@ -80,9 +80,9 @@ class ProjectGeocodingFallbackTests(unittest.TestCase):
         ):
             enriched = project_service._enrich_project_payload_with_mapbox(payload)
 
-        self.assertEqual(enriched["latitude"], 52.52)
-        self.assertEqual(enriched["longitude"], 13.405)
-        self.assertEqual(enriched["geocode_payload"]["source"], "default_berlin")
+        self.assertEqual(enriched["latitude"], 48.137154)
+        self.assertEqual(enriched["longitude"], 11.576124)
+        self.assertEqual(enriched["geocode_payload"]["source"], "default_munich")
 
 
 if __name__ == "__main__":

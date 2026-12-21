@@ -33,7 +33,7 @@ import uuid
 from typing import Any, Dict, Mapping, Optional, Tuple
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from flask import Blueprint, current_app, g, jsonify, make_response, redirect, render_template, request
+from flask import Blueprint, current_app, g, jsonify, make_response, redirect, render_template, request, url_for
 from jinja2 import TemplateNotFound, TemplateSyntaxError
 from werkzeug.wrappers import Response
 
@@ -239,12 +239,14 @@ try:
         build_workspace_embed_result,
         get_workspace_embed_status,
         is_external_workspace,
+        match_loopback_target_host,
     )
 except Exception:  # pragma: no cover
     build_editor3d_embed_result = None  # type: ignore
     build_map_embed_result = None  # type: ignore
     build_workspace_embed_result = None  # type: ignore
     get_workspace_embed_status = None  # type: ignore
+    match_loopback_target_host = None  # type: ignore
 
     def is_external_workspace(value: Any) -> bool:  # type: ignore
         return str(value or "").strip().lower().replace("-", "_") in {
@@ -1477,8 +1479,10 @@ def _wants_json() -> bool:
 
 
 def _error_title(status: int, code: str) -> str:
-    if status == 503 or code in AUTH_UNAVAILABLE_CODES:
+    if code in AUTH_UNAVAILABLE_CODES:
         return "Auth-Service nicht erreichbar"
+    if status == 503 and code.startswith("chunk_"):
+        return "Zeichenbereich nicht verfügbar"
 
     return {
         401: "Login erforderlich",
@@ -1502,13 +1506,20 @@ def _error_response(
         return _json_error(message, status, code=code, extra=extra)
 
     title = _error_title(status, code)
+    retry = ""
+    if status == 409 and code in {"chunk_not_ready", "chunk_access_sync_pending"}:
+        title = "Zeichenbereich wird vorbereitet"
+        message = "Das Projekt ist gespeichert. Modell und Zugriffsrechte sind noch in Vorbereitung."
+        if request.method == "GET":
+            script = url_for("static", filename="js/project/workspace_retry.js")
+            retry = f'<p><a href="">Erneut öffnen</a></p><script defer src="{escape(script)}"></script>'
 
     extra_dict = _safe_dict(extra)
     project = _safe_dict(extra_dict.get("project", {}))
     project_name = _safe_str(project.get("name"), "Projekt", 200)
 
     auth_unavailable_note = ""
-    if status == 503 or code in AUTH_UNAVAILABLE_CODES:
+    if code in AUTH_UNAVAILABLE_CODES:
         auth_unavailable_note = (
             "<p>Das ist kein Benutzer-Ban. Die App kann den zentralen Auth-Service "
             "aktuell nicht erreichen und sperrt deshalb fail-closed.</p>"
@@ -1564,6 +1575,7 @@ def _error_response(
   <main>
     <h1>{escape(title)}</h1>
     <p>{escape(message)}</p>
+    {retry}
     {auth_unavailable_note}
     <p class="meta">{escape(project_name)} · Status {status} · <code>{escape(code)}</code></p>
   </main>
@@ -3615,7 +3627,13 @@ def project_context_json(project_id: str) -> Response:
     if error is not None:
         return error
 
-    return _json_response(_public_context_payload(context or {}), status=200)
+    payload = _public_context_payload(context or {})
+    if request.headers.get("X-VECTOPLAN-Service") == "vectoplan-filecloud":
+        from services.filecloud_company import filecloud_metadata
+        access = _safe_dict((context or {}).get("workspace_access"))
+        if (access.get("project_role") or access.get("role")) in {"owner", "admin", "editor", "viewer"} and not access.get("public_viewer"):
+            payload.update(filecloud_metadata(_resolve_project_object(project_id)))
+    return _json_response(payload, status=200)
 
 
 @bp.get("/ui/project/<project_id>/cad-embed.json")
@@ -3785,9 +3803,12 @@ def project_files_workspace(project_id: str) -> Response:
 
     try:
         from services.filecloud_access_ticket import mint_filecloud_access_ticket
+        from services.filecloud_company import filecloud_metadata
 
         access_ticket = mint_filecloud_access_ticket(
             {
+                **filecloud_metadata(_resolve_project_object(public_id)),
+                "account_role": current_user.get("account_role") or user_auth.get("account_role"),
                 "project_id": public_id,
                 "project_name": _safe_str(project_payload.get("name"), public_id, 160),
                 "auth_user_id": auth_user_id,
@@ -3827,13 +3848,16 @@ def project_files_workspace(project_id: str) -> Response:
         )
 
     target_params = {"project_id": public_id, "vp_access_ticket": access_ticket}
+    client_source = _safe_str(request.args.get("client_source"), "", 40).lower()
     if (
         request.args.get("allow_embed") == "1"
-        and _safe_str(request.args.get("client_source"), "", 40).lower() == "desktop"
+        and client_source in {"desktop", "mobile"}
     ):
         target_params["allow_embed"] = "1"
-        target_params["client_source"] = "desktop"
+        target_params["client_source"] = client_source
     target = f"{base_url}{route}?{urlencode(target_params)}"
+    if callable(match_loopback_target_host):
+        target = match_loopback_target_host(target, request)
     return _redirect_response(target, status=302, workspace="files")
 
 

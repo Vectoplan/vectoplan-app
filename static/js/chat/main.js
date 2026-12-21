@@ -11,9 +11,11 @@
 // - no visible chat UI, no composer, no transcript, no chat drawer
 
 import { $, uiState } from "./core.js";
+import { boundaryDialog } from "./site-boundary.mjs?v=20261214-3";
 import { getConfig } from "./api.js";
 import { loadVersions } from "./versions.js";
 import { createVergabeSetup } from "./vergabe-setup.js";
+import { installMobileDeviceRelay } from "./mobile_device_relay.js";
 
 let vergabeSetup = null;
 
@@ -57,6 +59,8 @@ const MODE_TO_BUTTON_ID = {
   "2d": "mode2dBtn",
   lv: "modeLvBtn",
   files: "modeFilesBtn",
+  qs: "modeQsBtn",
+  mail: "modeMailBtn",
   structural_calculation: "modeStructuralCalculationBtn",
   energy_calculation: "modeEnergyCalculationBtn",
   sound_protection_calculation: "modeSoundProtectionCalculationBtn",
@@ -72,13 +76,15 @@ const MODE_TITLE = {
   cad2d: "CAD",
   lv: "Leistungsverzeichnis",
   files: "Dateien",
+  qs: "Qualitätssicherung",
+  mail: "Projektpostfach",
   structural_calculation: "Tragwerksberechnung",
   energy_calculation: "Energieberechnung",
   sound_protection_calculation: "Schallschutzberechnung",
 };
 
 const MODES_REQUIRING_CONFIGURED_PROJECT = new Set([
-  "map", "3d", "2d", "lv", "files", "structural_calculation", "energy_calculation", "sound_protection_calculation",
+  "map", "3d", "2d", "lv", "qs", "files", "mail", "structural_calculation", "energy_calculation", "sound_protection_calculation",
 ]);
 const MODES_REQUIRING_EXISTING_PROJECT = new Set(MODES_REQUIRING_CONFIGURED_PROJECT);
 const PROJECT_PUBLIC_ID_RE = /^(?:prj|demo)_[A-Za-z0-9_-]{8,160}$/;
@@ -407,6 +413,8 @@ function normalizeMode(mode) {
     if (["lv", "boq", "leistungsverzeichnis"].includes(value)) return "lv";
 
     if (["files", "file", "dateien", "filecloud"].includes(value)) return "files";
+    if (value === "qs") return "qs";
+    if (value === "mail") return "mail";
 
     if (["structural_calculation", "tragwerksberechnung", "tragwerk", "statik"].includes(value)) return "structural_calculation";
 
@@ -526,6 +534,8 @@ function routeForProject(pathSuffix = "project") {
     if (["cad2d", "cad_2d", "2d"].includes(suffix)) return `/ui/project/${id}/cad2d`;
     if (suffix === "lv") return `/ui/project/${id}/lv`;
     if (suffix === "files") return `/ui/project/${id}/files`;
+    if (suffix === "qs") return `/ui/project/${id}/qs`;
+    if (suffix === "mail") return `/ui/project/${id}/mail`;
     if (suffix === "structural_calculation") return `/ui/project/${id}/structural-calculation`;
     if (suffix === "energy_calculation") return `/ui/project/${id}/energy-calculation`;
     if (suffix === "sound_protection_calculation") return `/ui/project/${id}/sound-protection-calculation`;
@@ -559,21 +569,26 @@ function normalizeRelativeUrl(input) {
   }
 }
 
+function isMobileShell() {
+  return new URL(window.location.href).searchParams.get("client_source") === "mobile";
+}
+
 function desktopEmbedUrl(input) {
   try {
     const raw = String(input || "").trim();
     if (!raw) return raw;
 
     const shell = new URL(window.location.href);
-    const isDesktopShell =
+    const clientSource = String(shell.searchParams.get("client_source") || "").toLowerCase();
+    const isEmbeddedShell =
       shell.searchParams.get("allow_embed") === "1"
-      && String(shell.searchParams.get("client_source") || "").toLowerCase() === "desktop";
-    if (!isDesktopShell) return raw;
+      && ["desktop", "mobile"].includes(clientSource);
+    if (!isEmbeddedShell) return raw;
 
     const url = new URL(raw, shell.href);
     if (!["http:", "https:"].includes(url.protocol)) return raw;
     url.searchParams.set("allow_embed", "1");
-    url.searchParams.set("client_source", "desktop");
+    url.searchParams.set("client_source", clientSource);
 
     if (raw.startsWith("/") && url.origin === shell.origin) {
       return url.pathname + (url.search ? url.search : "") + (url.hash || "");
@@ -828,6 +843,14 @@ function filesUrl() {
   return projectServiceUrl("files", "filesPagePath", "files");
 }
 
+function qsUrl() {
+  return projectServiceUrl("qs", "qsPagePath", "qs");
+}
+
+function mailUrl() {
+  return projectServiceUrl("mail", "mailPagePath", "mail");
+}
+
 function structuralCalculationUrl() {
   return projectServiceUrl("structural_calculation", "structuralCalculationPagePath", "structural_calculation");
 }
@@ -1042,6 +1065,8 @@ function updateAppConfigProject(project, detail = {}) {
     const cad2dPath = paths.cad2dPagePath || (publicId && publicId !== "new" ? `/ui/project/${encodedPublicId}/cad2d` : "");
     const lvPath = paths.lvPagePath || (publicId && publicId !== "new" ? `/ui/project/${encodedPublicId}/lv` : "");
     const filesPath = paths.filesPagePath || (publicId && publicId !== "new" ? `/ui/project/${encodedPublicId}/files` : "");
+    const qsPath = paths.qsPagePath || (publicId && publicId !== "new" ? `/ui/project/${encodedPublicId}/qs` : "");
+    const mailPath = paths.mailPagePath || (publicId && publicId !== "new" ? `/ui/project/${encodedPublicId}/mail` : "");
     const structuralCalculationPath = paths.structuralCalculationPagePath || (publicId && publicId !== "new" ? `/ui/project/${encodedPublicId}/structural-calculation` : "");
     const energyCalculationPath = paths.energyCalculationPagePath || (publicId && publicId !== "new" ? `/ui/project/${encodedPublicId}/energy-calculation` : "");
     const soundProtectionCalculationPath = paths.soundProtectionCalculationPagePath || (publicId && publicId !== "new" ? `/ui/project/${encodedPublicId}/sound-protection-calculation` : "");
@@ -1092,6 +1117,16 @@ function updateAppConfigProject(project, detail = {}) {
     if (filesPath) {
       window.APP_CONFIG.filesPagePath = filesPath;
       workspacePaths.filesPagePath = filesPath;
+    }
+
+    if (qsPath) {
+      window.APP_CONFIG.qsPagePath = qsPath;
+      workspacePaths.qsPagePath = qsPath;
+    }
+
+    if (mailPath) {
+      window.APP_CONFIG.mailPagePath = mailPath;
+      workspacePaths.mailPagePath = mailPath;
     }
 
     if (structuralCalculationPath) {
@@ -1169,7 +1204,7 @@ function updateAppConfigProject(project, detail = {}) {
     ensureWorkspaceTabConfig("editor3d", {
       key: "editor3d",
       mode: "3d",
-      enabled,
+      enabled: enabled && !window.APP_CONFIG.demoWithoutWorld,
       configuredRequired: true,
       path: editorPath,
       title: "3D",
@@ -1178,7 +1213,7 @@ function updateAppConfigProject(project, detail = {}) {
     ensureWorkspaceTabConfig("3d", {
       key: "editor3d",
       mode: "3d",
-      enabled,
+      enabled: enabled && !window.APP_CONFIG.demoWithoutWorld,
       configuredRequired: true,
       path: editorPath,
       title: "3D",
@@ -1227,6 +1262,24 @@ function updateAppConfigProject(project, detail = {}) {
       configuredRequired: true,
       path: filesPath,
       title: "Dateien",
+    });
+
+    ensureWorkspaceTabConfig("qs", {
+      key: "qs",
+      mode: "qs",
+      enabled: memberServiceEnabled,
+      configuredRequired: true,
+      path: qsPath,
+      title: "Qualitätssicherung",
+    });
+
+    ensureWorkspaceTabConfig("mail", {
+      key: "mail",
+      mode: "mail",
+      enabled: memberServiceEnabled,
+      configuredRequired: true,
+      path: mailPath,
+      title: "Projektpostfach",
     });
 
     ensureWorkspaceTabConfig("structural_calculation", {
@@ -1367,7 +1420,7 @@ function platformParentOrigin(candidateOrigin = "") {
 function relayProjectNavigation(detail = {}, source = "shell") {
   try {
     const publicId = projectPublicIdFromDetail(detail);
-    const targetOrigin = platformParentOrigin();
+    const targetOrigin = isMobileShell() ? "" : platformParentOrigin();
     const requestedWorkspace =
       detail.workspace ||
       detail.workspaceMode ||
@@ -1383,6 +1436,8 @@ function relayProjectNavigation(detail = {}, source = "shell") {
       "2d": "2d",
       lv: "lv",
       files: "file",
+      qs: "qs",
+      mail: "mail",
       structural_calculation: "statik",
       energy_calculation: "energie",
       sound_protection_calculation: "schallschutz",
@@ -1405,7 +1460,7 @@ function relayProjectNavigation(detail = {}, source = "shell") {
 
     if (!targetOrigin) {
       try {
-        if (workspacePath && window.parent === window) {
+        if (workspacePath && (window.parent === window || isMobileShell())) {
           const target = new URL(window.location.href);
           target.pathname = workspacePath;
           // A stale ?mode= must not override the selected URL after reloading.
@@ -1535,7 +1590,27 @@ function hideWorkspaceFallback() {
 
 /* ───────────────────────── Workspace iframe control ───────────────────────── */
 
+let planningFrame=null;
+function mountPlanningFrame(url,mode="2d") {
+  const target=desktopEmbedUrl(url);
+  if (!target || isUnsafeLegacyTarget(target)) return false;
+  const fresh=document.createElement("iframe");
+  fresh.id="planning-frame";
+  fresh.className="viewer-iframe";
+  fresh.title=MODE_TITLE[mode] || "Planung";
+  applyIframeCapabilities(fresh);
+  setFrameDataset(fresh,{target,mode,key:canonicalTabKey(mode)});
+  setWorkspaceFrameActive(fresh,false);
+  if (planningFrame) planningFrame.replaceWith(fresh);
+  else $("viewer-frame").after(fresh);
+  planningFrame=fresh;
+  fresh.addEventListener("load",()=>postWorkspaceFrameVisibility(fresh,fresh.dataset.workspaceActive==="true"));
+  fresh.src=cacheBustLocalUrl(target);
+  return true;
+}
+
 function viewerFrame() {
+  if (planningFrame?.dataset.workspaceActive==="true") return planningFrame;
   try {
     return $("viewer-frame");
   } catch (_) {
@@ -1659,11 +1734,17 @@ function setWorkspaceFrameActive(frame, active) {
   } catch (_) {}
 }
 
-function activateWorkspaceFrame(mode) {
+function activateWorkspaceFrame(mode, planning=false) {
   try {
     const editorActive = normalizeMode(mode) === "3d";
+    setWorkspaceFrameActive(planningFrame, planning);
     if (editorActive) prepareParcelCatalogFrame();
-    setWorkspaceFrameActive(viewerFrame(), !editorActive);
+    setWorkspaceFrameActive($("viewer-frame"), !editorActive && !planning);
+    if (planning) hideWorkspaceFallback();
+    if (!planning && !editorActive && planningFrame) {
+      planningFrame.remove();
+      planningFrame=null;
+    }
     setWorkspaceFrameActive(editorPreloadFrame(), editorActive);
   } catch (_) {}
 }
@@ -1823,6 +1904,7 @@ function safeFallbackForMode(mode) {
     if (normalized === "map") return mapUrl();
     if (normalized === "2d") return twoDPageUrl();
     if (normalized === "lv") return lvUrl();
+    if (normalized === "qs") return qsUrl();
     if (normalized === "admin") return adminUrl();
 
     const editor = editorUrl();
@@ -1970,6 +2052,10 @@ function workspaceModeDisabledMessage(mode) {
     if (vergabeSetup?.active) return "Vergabe-Unterlagen werden in den Einstellungen übernommen.";
     const normalized = normalizeMode(mode);
 
+    if (normalized === "3d" && window.APP_CONFIG?.demoWithoutWorld) {
+      return "Für 3D bitte anmelden und ein gespeichertes Projekt öffnen.";
+    }
+
     if (normalized === "admin" && !canManageProject()) {
       return "Admin ist nur für Projektverwalter verfügbar.";
     }
@@ -2001,6 +2087,8 @@ function syncWorkspaceButtonPaths() {
       "2d": twoDPageUrl(),
       lv: lvUrl(),
       files: filesUrl(),
+      qs: qsUrl(),
+      mail: mailUrl(),
       structural_calculation: structuralCalculationUrl(),
       energy_calculation: energyCalculationUrl(),
       sound_protection_calculation: soundProtectionCalculationUrl(),
@@ -2118,6 +2206,7 @@ async function persistWorkspaceMode(mode) {
   } catch (_) {}
 }
 
+let planningNavigation;
 async function setWorkspaceMode(mode, options = {}) {
   const requested = normalizeMode(mode);
   const shouldPersist = options.persist !== false;
@@ -2135,6 +2224,24 @@ async function setWorkspaceMode(mode, options = {}) {
       }
 
       return false;
+    }
+
+    let planningTarget;
+    if (window.VPPlanning && window.APP_CONFIG?.planningMember &&
+        new URLSearchParams(location.search).get("planning") !== "legacy") {
+      planningNavigation ||= window.VPPlanning({
+        frame: () => planningFrame, projectId: projectPublicId, resolveCad: resolve2dUrl,
+        allowed: isWorkspaceModeAllowed, status: showStatus,
+        load: mountPlanningFrame, preload: mountPlanningFrame,
+        loading(id) {
+          const panel=$("cad-load-panel");
+          if (!panel) return;
+          panel.hidden=!id;
+          if (id) $("cad-load-message").textContent=({cad:"CAD",statik:"Statik",energie:"Energie",schall:"Schall"})[id]+" wird vorbereitet.";
+        }
+      });
+      planningTarget = await planningNavigation(requested);
+      if (planningTarget === false) return false;
     }
 
     if (requested !== "3d") {
@@ -2185,7 +2292,14 @@ async function setWorkspaceMode(mode, options = {}) {
     const normalized = setUiMode(requested);
     let target = "";
 
-    if (normalized === "project") {
+    if (planningTarget) {
+      target = planningTarget;
+      const frame = planningFrame;
+      setFrameDataset(frame, {mode:normalized, key:canonicalTabKey(normalized), target});
+      frame.title = MODE_TITLE[normalized] || "Planung";
+      activateWorkspaceFrame(normalized,true);
+      setRawOpenUrl(target);
+    } else if (normalized === "project") {
       activateWorkspaceFrame(normalized);
       target = vergabeSetup?.active ? vergabeSetup.url : projectUrl();
       // Clicking Settings again must not interrupt an in-flight import.
@@ -2226,6 +2340,23 @@ async function setWorkspaceMode(mode, options = {}) {
       hardSwapIframe(cacheBustLocalUrl(target), {
         mode: "files",
         title: "Dateien",
+      });
+    } else if (normalized === "qs") {
+      activateWorkspaceFrame(normalized);
+      const url = new URL(qsUrl(), location.origin);
+      url.searchParams.set("allow_embed", "1");
+      const source = new URLSearchParams(location.search).get("wiki");
+      if (options.reason === "initial-workspace" && source && source.length <= 240) {
+        url.searchParams.set("wiki", source);
+      }
+      target = url.pathname + url.search;
+      hardSwapIframe(cacheBustLocalUrl(target), {mode: "qs", title: MODE_TITLE.qs});
+    } else if (normalized === "mail") {
+      activateWorkspaceFrame(normalized);
+      target = mailUrl();
+      hardSwapIframe(cacheBustLocalUrl(target), {
+        mode: "mail",
+        title: "Projektpostfach",
       });
     } else if (normalized === "structural_calculation") {
       activateWorkspaceFrame(normalized);
@@ -2313,7 +2444,7 @@ async function applyInitialWorkspaceMode() {
 
   try {
     const editorFrame = editorPreloadFrame();
-    if (editorFrame) {
+    if (editorFrame && isWorkspaceModeAllowed("3d")) {
       applyIframeCapabilities(editorFrame);
       const editorTarget = desktopEmbedUrl(editorUrl());
       if (editorTarget) {
@@ -2343,7 +2474,7 @@ async function applyInitialWorkspaceMode() {
 }
 
 function wireWorkspaceHistory() {
-  if (window.parent !== window) return;
+  if (window.parent !== window && !isMobileShell()) return;
   // Reload the shell for the URL's project and workspace, including access checks.
   // Embedded shells are restored by the Platform's own history handler.
   safeOn(window, "popstate", () => window.location.reload());
@@ -2357,6 +2488,8 @@ function wireWorkspaceToolbar() {
     ["mode2dBtn", "2d"],
     ["modeLvBtn", "lv"],
     ["modeFilesBtn", "files"],
+    ["modeQsBtn", "qs"],
+    ["modeMailBtn", "mail"],
     ["modeStructuralCalculationBtn", "structural_calculation"],
     ["modeEnergyCalculationBtn", "energy_calculation"],
     ["modeSoundProtectionCalculationBtn", "sound_protection_calculation"],
@@ -2769,6 +2902,7 @@ function versionsToggle() {
 }
 
 async function fetchVersionsRaw() {
+  if (window.APP_CONFIG?.demoMode) return [];
   try {
     const path = versionsApiUrl() || pathValue("versionsPath") || cfgValue("versionsPath");
     if (!path || !projectExists()) return [];
@@ -2832,6 +2966,7 @@ function neutralizeVersionViewerActions() {
 }
 
 async function refreshVersionsUI() {
+  if (window.APP_CONFIG?.demoMode) return;
   try {
     await loadVersions();
   } catch (error) {
@@ -2994,17 +3129,24 @@ function wireParcelSelectionBridge() {
     if (window.__VECTOPLAN_PARCEL_SELECTION_BRIDGE_WIRED__) return;
     window.__VECTOPLAN_PARCEL_SELECTION_BRIDGE_WIRED__ = true;
 
+    // URLSearchParams.get returns null for missing keys. Number(null) would
+    // manufacture a position in the Gulf of Guinea and override the map view.
+    const coordinateNumber = value => value == null || String(value).trim() === "" ? NaN : Number(value);
+    const validPosition = (lon, lat) => Number.isFinite(lon) && Number.isFinite(lat)
+      && Math.abs(lon) <= 180 && Math.abs(lat) <= 90
+      // Legacy empty selections also carried small offsets around (0,0).
+      && (Math.abs(lon) >= .01 || Math.abs(lat) >= .01);
     const initialProjectCoordinate = () => {
       try {
         const project = currentProject();
-        let longitude = Number(project.longitude ?? project.lng ?? project.lon);
-        let latitude = Number(project.latitude ?? project.lat);
-        if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) {
+        let longitude = coordinateNumber(project.longitude ?? project.lng ?? project.lon);
+        let latitude = coordinateNumber(project.latitude ?? project.lat);
+        if (!validPosition(longitude, latitude)) {
           const parsed = new URL(mapUrl(), window.location.href);
-          longitude = Number(parsed.searchParams.get("lon"));
-          latitude = Number(parsed.searchParams.get("lat"));
+          longitude = coordinateNumber(parsed.searchParams.get("lon"));
+          latitude = coordinateNumber(parsed.searchParams.get("lat"));
         }
-        return Number.isFinite(longitude) && Number.isFinite(latitude)
+        return validPosition(longitude, latitude)
           ? { longitude, latitude }
           : null;
       } catch (_) {
@@ -3216,14 +3358,17 @@ function wireParcelSelectionBridge() {
         if (activeProjectId && activeProjectId !== "new" && incomingProjectId && incomingProjectId !== activeProjectId) {
           return emptySelection();
         }
-        const parcels = normalizeParcelList(source.parcels || source.features, maxParcels);
+        const incoming = normalizeParcelList(source.parcels || source.features, maxParcels);
+        // Replace a preliminary sketch when actual parcels become available.
+        const official = incoming.filter(p=>p.datasetId !== "vectoplan-sketch");
+        const parcels = official.length ? official : incoming;
         const adjacentParcels = normalizeParcelList(
           source.adjacentParcels || source.adjacent_parcels,
           128,
         );
         const coordinateSource = source.projectCoordinate || source.project_coordinate || {};
-        const longitude = Number(coordinateSource.longitude ?? coordinateSource.lon ?? coordinateSource.lng);
-        const latitude = Number(coordinateSource.latitude ?? coordinateSource.lat);
+        const longitude = coordinateNumber(coordinateSource.longitude ?? coordinateSource.lon ?? coordinateSource.lng);
+        const latitude = coordinateNumber(coordinateSource.latitude ?? coordinateSource.lat);
         const manualOverrideValue = source.projectCoordinateManualOverride
           ?? source.project_coordinate_manual_override;
         const projectCoordinateManualOverride = currentSelection?.projectCoordinateManualOverride === true
@@ -3238,7 +3383,7 @@ function wireParcelSelectionBridge() {
           coordinateSpace: "wgs84",
           coveragePolicy: "cell-center",
           revision: Number.isFinite(Number(source.revision)) ? Number(source.revision) : 0,
-          projectCoordinate: Number.isFinite(longitude) && Number.isFinite(latitude)
+          projectCoordinate: validPosition(longitude, latitude)
             ? { longitude, latitude }
             : (currentSelection?.projectCoordinate || initialProjectCoordinate()),
           projectCoordinateManualOverride,
@@ -3254,6 +3399,51 @@ function wireParcelSelectionBridge() {
         return emptySelection();
       }
     };
+
+    const boundaryConfig = document.getElementById("siteBoundaryConfig");
+    let boundary, selectionLoaded = false, selectionFailed = false;
+    const maySketch = () => currentSelection.parcels.length === 0 ||
+      (currentSelection.parcels.length === 1 && currentSelection.parcels[0].datasetId === "vectoplan-sketch");
+    const saveBoundary = async (parcel, coordinate, revision) => {
+      if (!selectionLoaded || !maySketch() || currentSelection.revision !== revision)
+        throw Error("Die Flurstücksauswahl hat sich geändert. Bitte die Karte erneut öffnen.");
+      const serial = ++localMutationSerial;
+      const next = normalizedSelection({
+        ...currentSelection, projectCoordinate: coordinate,
+        revision: revision + 1, parcels: [parcel], parcelGridState: null
+      });
+      next.parcelGridState = null;
+      const catalogue = availableParcels.filter(p => p.datasetId !== "vectoplan-sketch");
+      next.adjacentParcels = adjacentParcelsFor(next.parcels, catalogue);
+      if (!await persistSelection(next))
+        throw Error("Grenze konnte nicht gespeichert werden. Bitte erneut versuchen.");
+      if (serial !== localMutationSerial)
+        throw Error("Die Auswahl wurde zwischenzeitlich geändert. Bitte die Karte prüfen.");
+      if (!currentSelection.projectCoordinate) void persistProjectCoordinate(coordinate);
+      availableParcels = catalogue;
+      currentSelection = next;
+      broadcastSelection();
+    };
+    function syncBoundary(explicit = false) {
+      const mode = appRoot()?.dataset.workspaceMode || uiState.workspaceMode;
+      const editing = mode === "2d" || mode === "3d";
+      if (selectionFailed && editing && isWorkspaceModeAllowed(mode) && projectPublicId() !== "new") {
+        showStatus("Grundstück konnte nicht geladen werden. Bitte das Projekt neu laden.");
+        return;
+      }
+      const available = selectionLoaded && projectPublicId() !== "new" && maySketch() &&
+        (editing || mode === "map") && isWorkspaceModeAllowed(mode);
+      if (!available) { boundary?.close(); return; }
+      if (!explicit && (!editing || currentSelection.parcels.length)) return;
+      boundary ||= boundaryDialog({
+        save: saveBoundary, goMap: () => setWorkspaceMode(isWorkspaceModeAllowed("map") ? "map" : "project"),
+        rendererUrl: boundaryConfig?.dataset.mapRendererUrl, projectId: projectPublicId()
+      });
+      boundary.open(currentSelection);
+    }
+    if (appRoot()) new MutationObserver(() => syncBoundary()).observe(appRoot(), {
+      attributes:true, attributeFilter:["data-workspace-mode"]
+    });
 
     const broadcastSelection = () => {
       // Persist every known selected geometry in the in-memory catalogue as
@@ -3274,22 +3464,23 @@ function wireParcelSelectionBridge() {
         source: "vectoplan-app",
         detail: { ...currentSelection, availableParcels },
       };
-      for (const frame of [viewerFrame(), editorPreloadFrame()]) {
+      for (const frame of new Set([viewerFrame(), editorPreloadFrame(), planningFrame])) {
         try { frame?.contentWindow?.postMessage(message, "*"); } catch (_) {}
       }
       uiState.lastParcelSelection = currentSelection;
       uiState.lastParcelSelectionTs = Date.now();
+      if (hydrated) syncBoundary();
     };
 
-    const persistSelection = () => {
+    const persistSelection = (value = currentSelection) => {
       try {
         const statePath = pathValue("statePutPath") || cfgValue("statePutPath");
         if (!statePath || statePath === "__DISABLED__") return Promise.resolve();
-        const selectionSnapshot = JSON.parse(JSON.stringify(currentSelection));
+        const selectionSnapshot = JSON.parse(JSON.stringify(value));
         const selectionTimestamp = Date.now();
         selectionPersistQueue = selectionPersistQueue.catch(() => undefined).then(async () => {
           try {
-            await fetch(statePath, {
+            const response = await fetch(statePath, {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
               credentials: "same-origin",
@@ -3300,7 +3491,10 @@ function wireParcelSelectionBridge() {
                 legacy_3d_backend: false,
               }),
             });
-          } catch (_) {}
+            if (!response.ok) return false;
+            const result = await response.json();
+            return result.ok !== false && result.persisted !== false;
+          } catch (_) { return false; }
         });
         return selectionPersistQueue;
       } catch (_) {
@@ -3351,7 +3545,47 @@ function wireParcelSelectionBridge() {
         const editorFrame = editorPreloadFrame();
         const fromMap = !!mapFrame?.contentWindow && event.source === mapFrame.contentWindow;
         const fromEditor = !!editorFrame?.contentWindow && event.source === editorFrame.contentWindow;
+        if (planningFrame && event.source===planningFrame.contentWindow && !fromMap &&
+            type==="vectoplan-cad:parcel-selection-request") {if (hydrated) broadcastSelection();return;}
         if (!fromMap && !fromEditor) return;
+        if (type === "vectoplan:edit-boundary" && fromMap && uiState.workspaceMode === "2d") { syncBoundary(true); return; }
+
+        if (type === "vectoplan:qs-open-lv" && fromMap && event.origin === location.origin &&
+            uiState.workspaceMode === "qs" && isWorkspaceModeAllowed("lv")) {
+          void setWorkspaceMode("lv");
+          return;
+        }
+        // Relay object references only. The destination reads its own authorized project.
+        if (type === "vectoplan:locate" && Array.isArray(data.refs) &&
+            (fromEditor || ["2d","lv"].includes(uiState.workspaceMode))) {
+          const mode=String(data.mode);
+          if (!["2d","3d","lv"].includes(mode) || !isWorkspaceModeAllowed(mode)) return;
+          const refs=data.refs.filter(r=>typeof r?.sourceId==="string"&&r.sourceId.length<=180)
+            .slice(0,5000).map(({sourceId,local,level,floor})=>({sourceId,local,level,floor}));
+          if(!refs.length)return;
+          uiState.modelTarget={mode,refs,until:Date.now()+30000};
+          void setWorkspaceMode(mode).then(()=>{
+            if(mode==="3d")editorPreloadFrame()?.contentWindow?.postMessage({type,refs},"*");
+            if(mode==="2d" && uiState.workspaceMode==="2d")planningFrame?.contentWindow?.postMessage({type,refs},"*");
+          });
+          return;
+        }
+        if(type==="vectoplan:locate-ready"){
+          const job=uiState.modelTarget;
+          if(job&&job.until>Date.now()&&job.mode===uiState.workspaceMode&&
+             (fromEditor?job.mode==="3d":job.mode!=="3d")){
+            event.source.postMessage({type:"vectoplan:locate",refs:job.refs},event.origin);
+            uiState.modelTarget=null;
+          }
+          return;
+        }
+        if (type === "vectoplan:cad-model-changed") {
+          // Relay an invalidation only. The recipient always reads its own
+          // signed project and checks the revision before replacing anything.
+          const peer = fromEditor ? (planningFrame || mapFrame) : editorFrame;
+          peer?.contentWindow?.postMessage({type}, "*");
+          return;
+        }
 
         if (type === "vectoplan-cad:worldedit-measurement" && fromMap) {
           const measurementMessage = {
@@ -3397,10 +3631,10 @@ function wireParcelSelectionBridge() {
 
         if (type === "vectoplan-map:project-coordinate-changed" && fromMap) {
           const detail = data.detail && typeof data.detail === "object" ? data.detail : data;
-          const longitude = Number(detail.longitude ?? detail.lon ?? detail.lng);
-          const latitude = Number(detail.latitude ?? detail.lat);
+          const longitude = coordinateNumber(detail.longitude ?? detail.lon ?? detail.lng);
+          const latitude = coordinateNumber(detail.latitude ?? detail.lat);
           const incomingProjectId = String(detail.projectPublicId || detail.project_public_id || "").trim();
-          if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) return;
+          if (!validPosition(longitude, latitude)) return;
           if (incomingProjectId && incomingProjectId !== projectPublicId()) return;
           localMutationSerial += 1;
           currentSelection = {
@@ -3432,9 +3666,9 @@ function wireParcelSelectionBridge() {
             && coordinate
             && typeof coordinate === "object"
           ) {
-            const longitude = Number(coordinate.longitude ?? coordinate.lon ?? coordinate.lng);
-            const latitude = Number(coordinate.latitude ?? coordinate.lat);
-            if (Number.isFinite(longitude) && Number.isFinite(latitude)) {
+            const longitude = coordinateNumber(coordinate.longitude ?? coordinate.lon ?? coordinate.lng);
+            const latitude = coordinateNumber(coordinate.latitude ?? coordinate.lat);
+            if (validPosition(longitude, latitude)) {
               currentSelection = { ...currentSelection, projectCoordinate: { longitude, latitude } };
             }
           }
@@ -3478,12 +3712,14 @@ function wireParcelSelectionBridge() {
         });
         if (response.ok) {
           const payload = await response.json();
+          selectionFailed = payload.ok === false;
+          selectionLoaded = !selectionFailed && payload.ephemeral !== true;
           const selectionState = payload?.selection || payload?.viewer_selection || payload || {};
           if (localMutationSerial === hydrationMutationSerial) {
             currentSelection = normalizedSelection(selectionState.last_map_selection || selectionState);
           }
-        }
-      } catch (_) {}
+        } else selectionFailed = true;
+      } catch (_) { selectionFailed = true; }
       hydrated = true;
       broadcastSelection();
     })();
@@ -3759,10 +3995,16 @@ async function boot() {
 
   safeCall("wireEditorEventBridge", wireEditorEventBridge);
   safeCall("wireDesktopVisibilityBridge", wireDesktopVisibilityBridge);
+  safeCall("mobileDeviceRelay", () => installMobileDeviceRelay({
+    parents: cfgValue("mobileDeviceParents", []), children: cfgValue("mobileDeviceChildren", []),
+    context: () => ({project_id: String(projectId()), project_public_id: String(projectPublicId()),
+      mode: normalizeMode(uiState.workspaceMode || dataValue("workspaceMode", "map"))}),
+    frames: () => [viewerFrame(), editorPreloadFrame()].filter(Boolean),
+  }));
   safeCall("wireParcelSelectionBridge", wireParcelSelectionBridge);
   safeCall("prepareEditorPreloadFrame", () => {
     if (vergabeSetup?.active) return false;
-    if (!projectToolsEnabled()) return false;
+    if (!isWorkspaceModeAllowed("3d")) return false;
     return prepareEditorPreloadFrame(editorUrl());
   });
   safeCall("initProjectSidebar", initProjectSidebar);

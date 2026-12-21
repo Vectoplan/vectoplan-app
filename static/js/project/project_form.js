@@ -17,7 +17,7 @@
   - title
   - description
   - address_text
-  - address_mapbox_id (Mapbox-ID oder stabile Berlin-Fallback-ID)
+  - address_mapbox_id (Mapbox-ID oder stabile München-Fallback-ID)
   - address.text
   - visibility
 
@@ -110,8 +110,8 @@
   var DEFAULT_REQUEST_TIMEOUT_MS = 30000;
   var MAX_RESPONSE_TEXT_LENGTH = 2 * 1024 * 1024;
   var GEOCODER_DEBOUNCE_MS = 350;
-  var BERLIN_DEFAULT_FALLBACK_ID = "fallback:berlin-default";
-  var BERLIN_DEFAULT_FALLBACK_DISPLAY = "Berlin (Standardstandort \u2013 Mapbox nicht verf\u00fcgbar)";
+  var MUNICH_DEFAULT_FALLBACK_ID = "fallback:munich-default";
+  var MUNICH_DEFAULT_FALLBACK_DISPLAY = "München (Standardstandort)";
 
   var VALID_PROJECT_ROLES = {
     owner: true,
@@ -179,7 +179,6 @@
     lastResponseStatus: null,
     isDirty: false,
     dashboardDirty: false,
-    costCenterDirty: false,
     isSaving: false,
     isLoading: false,
     lastSavedAt: null,
@@ -1515,10 +1514,6 @@
       budgetTotal: queryById("projectBudgetTotal"),
       costActual: queryById("projectCostActual"),
       targetDate: queryById("projectTargetDate"),
-      completionPercent: queryById("projectCompletionPercent"),
-      plannedHours: queryById("projectPlannedHours"),
-      loggedHours: queryById("projectLoggedHours"),
-      grossFloorAreaM2: queryById("projectGrossFloorArea"),
       addressText: queryById("projectAddressText"),
       addressMapboxId: queryById("projectAddressMapboxId"),
 
@@ -1940,7 +1935,7 @@
       .replace(/[\s-]+/g, "_");
   }
 
-  function isBerlinDefaultFallback(item, responseContext) {
+  function isMunichDefaultFallback(item, responseContext) {
     try {
       var suggestion = isObject(item) ? item : {};
       var envelope = isObject(responseContext) ? responseContext : {};
@@ -1958,15 +1953,15 @@
       );
 
       return (
-        identifier === BERLIN_DEFAULT_FALLBACK_ID ||
-        source === "default_berlin" ||
-        source === "berlin_default" ||
-        provider === "default_berlin" ||
-        provider === "berlin_default" ||
-        provider === "fallback/default_berlin" ||
-        provider === "fallback/berlin_default" ||
-        (provider === "fallback" && (explicitlyMarked || /berlin/.test(reason))) ||
-        (explicitlyMarked && (/berlin/.test(source) || /berlin/.test(provider) || /berlin/.test(reason)))
+        identifier === MUNICH_DEFAULT_FALLBACK_ID ||
+        source === "default_munich" ||
+        source === "munich_default" ||
+        provider === "default_munich" ||
+        provider === "munich_default" ||
+        provider === "fallback/default_munich" ||
+        provider === "fallback/munich_default" ||
+        (provider === "fallback" && (explicitlyMarked || /munich/.test(reason))) ||
+        (explicitlyMarked && (/munich/.test(source) || /munich/.test(provider) || /munich/.test(reason)))
       );
     } catch (error) {
       return false;
@@ -1975,7 +1970,7 @@
 
   function normalizeGeocoderSuggestion(item, responseContext) {
     var suggestion = isObject(item) ? item : {};
-    if (!isBerlinDefaultFallback(suggestion, responseContext)) {
+    if (!isMunichDefaultFallback(suggestion, responseContext)) {
       return suggestion;
     }
 
@@ -1983,28 +1978,28 @@
     Object.keys(suggestion).forEach(function copySuggestionField(key) {
       normalized[key] = suggestion[key];
     });
-    normalized.id = BERLIN_DEFAULT_FALLBACK_ID;
-    normalized.mapbox_id = BERLIN_DEFAULT_FALLBACK_ID;
+    normalized.id = MUNICH_DEFAULT_FALLBACK_ID;
+    normalized.mapbox_id = MUNICH_DEFAULT_FALLBACK_ID;
     normalized.is_fallback = true;
-    normalized.provider = "default_berlin";
-    normalized.source = "default_berlin";
-    normalized.ui_label = BERLIN_DEFAULT_FALLBACK_DISPLAY;
+    normalized.provider = "default_munich";
+    normalized.source = "default_munich";
+    normalized.ui_label = MUNICH_DEFAULT_FALLBACK_DISPLAY;
     return normalized;
   }
 
   function geocoderSuggestionValue(item) {
-    if (isBerlinDefaultFallback(item)) {
+    if (isMunichDefaultFallback(item)) {
       return trimString(
         item.address_text || item.label,
-        "Berlin, Deutschland (Standardstandort)"
+        "Marienplatz, 80331 München (Standardstandort)"
       );
     }
     return trimString(item && (item.label || item.address_text), "");
   }
 
   function geocoderSuggestionDisplayLabel(item) {
-    if (isBerlinDefaultFallback(item)) {
-      return BERLIN_DEFAULT_FALLBACK_DISPLAY;
+    if (isMunichDefaultFallback(item)) {
+      return MUNICH_DEFAULT_FALLBACK_DISPLAY;
     }
     return trimString(item && (item.label || item.address_text), "Adresse");
   }
@@ -2028,24 +2023,24 @@
   function selectGeocoderSuggestion(index) {
     try {
       var item = state.geocoder.items[index];
-      var isBerlinFallback = isBerlinDefaultFallback(item);
+      var isMunichFallback = isMunichDefaultFallback(item);
       var label = geocoderSuggestionValue(item);
       if (!label || !state.refs.addressText) { return; }
       setValue(state.refs.addressText, label);
       setValue(
         state.refs.addressMapboxId,
-        isBerlinFallback
-          ? BERLIN_DEFAULT_FALLBACK_ID
+        isMunichFallback
+          ? MUNICH_DEFAULT_FALLBACK_ID
           : trimString(item.mapbox_id || item.id, "")
       );
       removeFieldError(state.refs.addressText);
       updateAddressCounter();
       closeGeocoderSuggestions();
       setGeocoderStatus(
-        isBerlinFallback
-          ? BERLIN_DEFAULT_FALLBACK_DISPLAY
+        isMunichFallback
+          ? MUNICH_DEFAULT_FALLBACK_DISPLAY
           : "Adresse ausgew\u00e4hlt \u00b7 Powered by Mapbox",
-        isBerlinFallback ? "warning" : "success"
+        isMunichFallback ? "warning" : "success"
       );
       if (canWriteProject()) {
         markDirtyFromInput();
@@ -2074,22 +2069,22 @@
         return;
       }
 
-      var containsBerlinFallback = state.geocoder.items.some(function hasBerlinFallback(item) {
-        return isBerlinDefaultFallback(item);
+      var containsMunichFallback = state.geocoder.items.some(function hasMunichFallback(item) {
+        return isMunichDefaultFallback(item);
       });
 
       state.geocoder.items.forEach(function addSuggestion(item, index) {
-        var isBerlinFallback = isBerlinDefaultFallback(item);
+        var isMunichFallback = isMunichDefaultFallback(item);
         var option = doc.createElement("button");
         option.type = "button";
-        option.className = "vp-project-geocoder__option" + (isBerlinFallback ? " is-fallback" : "");
+        option.className = "vp-project-geocoder__option" + (isMunichFallback ? " is-fallback" : "");
         option.id = "projectAddressSuggestion-" + String(index);
         option.setAttribute("role", "option");
         option.setAttribute("aria-selected", "false");
         option.setAttribute("data-geocoder-index", String(index));
-        option.setAttribute("data-geocoder-fallback", isBerlinFallback ? "berlin-default" : "false");
-        if (isBerlinFallback) {
-          option.setAttribute("aria-label", BERLIN_DEFAULT_FALLBACK_DISPLAY);
+        option.setAttribute("data-geocoder-fallback", isMunichFallback ? "munich-default" : "false");
+        if (isMunichFallback) {
+          option.setAttribute("aria-label", MUNICH_DEFAULT_FALLBACK_DISPLAY);
         }
 
         var label = doc.createElement("span");
@@ -2099,7 +2094,7 @@
 
         var meta = doc.createElement("span");
         meta.className = "vp-project-geocoder__option-meta";
-        meta.textContent = isBerlinFallback
+        meta.textContent = isMunichFallback
           ? "Ohne Mapbox"
           : trimString(item.feature_type, "Adresse");
         option.appendChild(meta);
@@ -2118,10 +2113,10 @@
         refs.addressText.setAttribute("aria-expanded", "true");
       }
       setGeocoderStatus(
-        containsBerlinFallback
-          ? BERLIN_DEFAULT_FALLBACK_DISPLAY
+        containsMunichFallback
+          ? MUNICH_DEFAULT_FALLBACK_DISPLAY
           : "Adresse ausw\u00e4hlen \u00b7 Powered by Mapbox",
-        containsBerlinFallback ? "warning" : "neutral"
+        containsMunichFallback ? "warning" : "neutral"
       );
     } catch (error) {
       closeGeocoderSuggestions();
@@ -2157,10 +2152,10 @@
       );
       var payload = await response.json().catch(function emptyPayload() { return {}; });
       var responseItems = Array.isArray(payload.items) ? payload.items : [];
-      var hasUsableBerlinFallback = responseItems.some(function hasFallback(item) {
-        return isBerlinDefaultFallback(item, payload);
+      var hasUsableMunichFallback = responseItems.some(function hasFallback(item) {
+        return isMunichDefaultFallback(item, payload);
       });
-      if ((!response.ok || payload.ok === false) && !hasUsableBerlinFallback) {
+      if ((!response.ok || payload.ok === false) && !hasUsableMunichFallback) {
         throw new Error(trimString(payload.message || payload.error, "Adresssuche fehlgeschlagen."));
       }
       if (getValue(state.refs.addressText) !== cleanQuery) {
@@ -2215,183 +2210,26 @@
       var currency = trimString(dashboardRoot.getAttribute("data-dashboard-currency-symbol"), "€");
       var budget = dashboardNumber(refs.budgetTotal);
       var actual = dashboardNumber(refs.costActual);
-      var planned = dashboardNumber(refs.plannedHours);
-      var logged = dashboardNumber(refs.loggedHours);
-      var progress = dashboardNumber(refs.completionPercent);
-      var gfa = dashboardNumber(refs.grossFloorAreaM2);
       var money = function money(value) {
         return value === null ? "—" : formatDashboardNumber(value) + " " + currency;
       };
 
-      setText(query("[data-dashboard-budget-total]"), money(budget));
-      setText(
-        query("[data-dashboard-cost-summary]"),
-        "Ist: " + money(actual) + " · Rest: " + money(budget !== null && actual !== null ? budget - actual : null)
-      );
-
-      var budgetMeter = query("[data-dashboard-budget-meter]");
-      var budgetRatio = budget !== null && budget > 0 && actual !== null
-        ? Math.max(0, Math.min(100, actual / budget * 100))
-        : null;
-      setHidden(budgetMeter, budgetRatio === null);
-      if (budgetMeter && budgetRatio !== null) {
-        budgetMeter.setAttribute("aria-label", formatDashboardNumber(budgetRatio) + " Prozent des Budgets verbraucht");
-        var budgetFill = budgetMeter.querySelector("i");
-        if (budgetFill) { budgetFill.style.setProperty("--vp-meter-value", String(budgetRatio) + "%"); }
-      }
-
-      setText(query("[data-dashboard-progress]"), progress === null ? "—" : String(Math.min(100, Math.round(progress))) + " %");
-      setText(query("[data-dashboard-logged-hours]"), (logged === null ? "—" : formatDashboardNumber(logged)) + " h");
-      setText(query("[data-dashboard-planned-hours]"), "von " + (planned === null ? "—" : formatDashboardNumber(planned)) + " h geplant");
-
-      var gfaFact = query("[data-dashboard-gfa-fact]");
-      setHidden(gfaFact, gfa === null);
-      setText(query("[data-dashboard-gfa]"), gfa === null ? "—" : formatDashboardNumber(gfa));
-
+      setText(query("[data-dashboard-cost-summary]"),
+        "Rest " + money(budget !== null && actual !== null ? budget - actual : null));
       var targetRaw = getValue(refs.targetDate);
       var targetParts = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(targetRaw);
-      var targetLabel = "—";
       var remainingLabel = "Noch nicht geplant";
       if (targetParts) {
         var target = new Date(Number(targetParts[1]), Number(targetParts[2]) - 1, Number(targetParts[3]));
         var nowDate = new Date();
         var today = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
         var remainingDays = Math.round((target.getTime() - today.getTime()) / 86400000);
-        targetLabel = targetParts[3] + "." + targetParts[2] + "." + targetParts[1];
         remainingLabel = remainingDays >= 0
           ? String(remainingDays) + " Tage verbleibend"
           : String(Math.abs(remainingDays)) + " Tage überfällig";
       }
-      setText(query("[data-dashboard-target-date]"), targetLabel);
       setText(query("[data-dashboard-target-remaining]"), remainingLabel);
     } catch (error) {}
-  }
-
-  function setDashboardDerivedPending(isPending) {
-    try {
-      var dashboardRoot = query("[data-project-dashboard]");
-      if (!dashboardRoot) { return; }
-      var pending = !!isPending;
-      setHidden(query("[data-dashboard-derived-pending]", dashboardRoot), !pending);
-      setHidden(query("[data-dashboard-derived]", dashboardRoot), pending);
-      var readinessSummary = query("[data-dashboard-readiness-summary]", dashboardRoot);
-      var readinessMeter = query("[data-dashboard-readiness-meter]", dashboardRoot);
-      if (pending) {
-        setText(readinessSummary, "Technischer Status wird nach dem Speichern aktualisiert");
-        setHidden(readinessMeter, true);
-      }
-    } catch (error) {}
-  }
-
-  function clearChildren(element) {
-    try {
-      while (element && element.firstChild) {
-        element.removeChild(element.firstChild);
-      }
-    } catch (error) {}
-  }
-
-  function applyDashboardView(dashboardValue) {
-    try {
-      var dashboard = isObject(dashboardValue) ? dashboardValue : {};
-      var dashboardRoot = query("[data-project-dashboard]");
-      if (!dashboardRoot || !trimString(dashboard.schema_version, "")) { return false; }
-
-      var readiness = Number(dashboard.readiness_percent);
-      readiness = Number.isFinite(readiness) ? Math.max(0, Math.min(100, readiness)) : 0;
-      setText(query("[data-dashboard-readiness-summary]", dashboardRoot), "Technisch bereit: " + String(Math.round(readiness)) + " %");
-      var readinessMeter = query("[data-dashboard-readiness-meter]", dashboardRoot);
-      setHidden(readinessMeter, false);
-      if (readinessMeter) {
-        readinessMeter.setAttribute("aria-label", String(Math.round(readiness)) + " Prozent technisch bereit");
-        var readinessFill = readinessMeter.querySelector("i");
-        if (readinessFill) { readinessFill.style.setProperty("--vp-meter-value", String(readiness) + "%"); }
-      }
-
-      var portfolio = isObject(dashboard.portfolio) ? dashboard.portfolio : {};
-      queryAll("[data-dashboard-published-count]", dashboardRoot).forEach(function updatePublished(element) {
-        setText(element, String(Math.max(0, Number(portfolio.published_workspace_count) || 0)));
-      });
-      if (portfolio.team_count !== null && portfolio.team_count !== undefined) {
-        setText(query("[data-dashboard-team-count]", dashboardRoot), String(Math.max(0, Number(portfolio.team_count) || 0)));
-      }
-      if (portfolio.cost_center) {
-        setText(query("[data-dashboard-cost-center]", dashboardRoot), trimString(portfolio.cost_center, ""));
-      }
-
-      var systemsRoot = query("[data-dashboard-systems]", dashboardRoot);
-      var doc = getDocument();
-      if (systemsRoot && doc) {
-        clearChildren(systemsRoot);
-        (Array.isArray(dashboard.systems) ? dashboard.systems : []).forEach(function renderSystem(systemValue) {
-          var system = isObject(systemValue) ? systemValue : {};
-          var status = trimString(system.status, "neutral").toLowerCase();
-          if (["ready", "pending", "attention", "error", "neutral"].indexOf(status) === -1) { status = "neutral"; }
-          var article = doc.createElement("article");
-          article.className = "vp-project-system vp-project-system--" + status;
-          var dot = doc.createElement("span");
-          dot.className = "vp-project-system__dot";
-          dot.setAttribute("aria-hidden", "true");
-          var content = doc.createElement("div");
-          var label = doc.createElement("strong");
-          label.textContent = trimString(system.label, "");
-          var detail = doc.createElement("small");
-          detail.textContent = trimString(system.detail, "");
-          content.appendChild(label);
-          content.appendChild(detail);
-          article.appendChild(dot);
-          article.appendChild(content);
-          systemsRoot.appendChild(article);
-        });
-      }
-
-      var insightsRoot = query("[data-dashboard-insights]", dashboardRoot);
-      if (insightsRoot && doc) {
-        clearChildren(insightsRoot);
-        (Array.isArray(dashboard.insights) ? dashboard.insights : []).forEach(function renderInsight(insightValue) {
-          var insight = isObject(insightValue) ? insightValue : {};
-          var tone = trimString(insight.tone, "info").toLowerCase();
-          if (["info", "warning", "danger", "success"].indexOf(tone) === -1) { tone = "info"; }
-          var article = doc.createElement("article");
-          article.className = "vp-project-insight vp-project-insight--" + tone;
-          var title = doc.createElement("strong");
-          title.textContent = trimString(insight.title, "");
-          var textNode = doc.createElement("span");
-          textNode.textContent = trimString(insight.text, "");
-          article.appendChild(title);
-          article.appendChild(textNode);
-          insightsRoot.appendChild(article);
-        });
-      }
-
-      setDashboardDerivedPending(false);
-      return true;
-    } catch (error) {
-      return false;
-    }
-  }
-
-  async function refreshDashboardFromServer() {
-    try {
-      if (!state.canViewSettings || !query("[data-project-dashboard]")) { return false; }
-      var contextPath = normalizeSameOriginPath(
-        state.config && state.config.paths && state.config.paths.context,
-        "",
-        "/ui/project"
-      );
-      if (!contextPath) { return false; }
-      var response = await requestJson(contextPath, { method: "GET", allowedPrefix: "/ui/project" });
-      var projectView = isObject(response.project_view) ? response.project_view : isObject(response.project) ? response.project : {};
-      var dashboard = isObject(response.project_dashboard)
-        ? response.project_dashboard
-        : isObject(projectView.dashboard)
-          ? projectView.dashboard
-          : {};
-      return applyDashboardView(dashboard);
-    } catch (error) {
-      setDashboardDerivedPending(true);
-      return false;
-    }
   }
 
   function scheduleGeocoderSearch() {
@@ -2613,19 +2451,12 @@
 
       // Management fields are sent only after an explicit change. This keeps
       // ordinary autosaves from replacing existing settings with empty values.
-      if (state.costCenterDirty && canManageProjectSettings() && refs.costCenter) {
-        payload.cost_center = getValue(refs.costCenter);
-      }
       if (state.dashboardDirty && canManageProjectSettings()) {
         payload.settings = {
           dashboard: {
             budget_total: getValue(refs.budgetTotal),
             cost_actual: getValue(refs.costActual),
             target_date: getValue(refs.targetDate),
-            completion_percent: getValue(refs.completionPercent),
-            planned_hours: getValue(refs.plannedHours),
-            logged_hours: getValue(refs.loggedHours),
-            gross_floor_area_m2: getValue(refs.grossFloorAreaM2)
           }
         };
       }
@@ -2695,14 +2526,6 @@
         });
       }
 
-      if (!trimString(payload.address_text, "")) {
-        errors.push({
-          field: "address_text",
-          element: state.refs.addressText,
-          message: "Adresse oder Standortbeschreibung ist erforderlich."
-        });
-      }
-
       if (!VALID_VISIBILITIES[normalizeVisibility(payload.visibility, "")]) {
         errors.push({
           field: "visibility",
@@ -2714,10 +2537,6 @@
       if (isObject(payload.settings) && isObject(payload.settings.dashboard)) {
         validateOptionalDashboardNumber(errors, state.refs.budgetTotal, "budget_total", "Gesamtbudget", 0, 1000000000000);
         validateOptionalDashboardNumber(errors, state.refs.costActual, "cost_actual", "Ist-Kosten", 0, 1000000000000);
-        validateOptionalDashboardNumber(errors, state.refs.plannedHours, "planned_hours", "Geplante Stunden", 0, 100000000);
-        validateOptionalDashboardNumber(errors, state.refs.loggedHours, "logged_hours", "Gebuchte Stunden", 0, 100000000);
-        validateOptionalDashboardNumber(errors, state.refs.completionPercent, "completion_percent", "Fortschritt", 0, 100);
-        validateOptionalDashboardNumber(errors, state.refs.grossFloorAreaM2, "gross_floor_area_m2", "Bruttogrundfläche", 0, 1000000000);
         validateOptionalDashboardDate(errors, state.refs.targetDate);
       }
 
@@ -2773,10 +2592,6 @@
       setValue(refs.budgetTotal, dashboardSettings.budget_total);
       setValue(refs.costActual, dashboardSettings.cost_actual);
       setValue(refs.targetDate, dashboardSettings.target_date);
-      setValue(refs.completionPercent, dashboardSettings.completion_percent);
-      setValue(refs.plannedHours, dashboardSettings.planned_hours);
-      setValue(refs.loggedHours, dashboardSettings.logged_hours);
-      setValue(refs.grossFloorAreaM2, dashboardSettings.gross_floor_area_m2);
       setValue(refs.addressText, p.address_text || p.addressText || address.text || "");
       setValue(refs.addressMapboxId, "");
       setVisibility(p.visibility || state.config.projectVisibility || "private", { silent: true });
@@ -2784,22 +2599,17 @@
       state.currentProject = safeClone(p);
       state.isNew = isNew;
       state.dashboardDirty = false;
-      state.costCenterDirty = false;
       var originalPayload = collectPayload();
       if (state.canManageSettings) {
         if (refs.costCenter) {
           originalPayload.cost_center = getValue(refs.costCenter);
         }
-        if (refs.budgetTotal || refs.costActual || refs.targetDate || refs.completionPercent) {
+        if (refs.budgetTotal || refs.costActual || refs.targetDate) {
           originalPayload.settings = {
             dashboard: {
               budget_total: getValue(refs.budgetTotal),
               cost_actual: getValue(refs.costActual),
               target_date: getValue(refs.targetDate),
-              completion_percent: getValue(refs.completionPercent),
-              planned_hours: getValue(refs.plannedHours),
-              logged_hours: getValue(refs.loggedHours),
-              gross_floor_area_m2: getValue(refs.grossFloorAreaM2)
             }
           };
         }
@@ -3100,7 +2910,6 @@
       var payload = collectPayload();
       return !!(
         trimString(payload.name, "") &&
-        trimString(payload.address_text, "") &&
         VALID_VISIBILITIES[normalizeVisibility(payload.visibility, "")]
       );
     } catch (error) {
@@ -3145,7 +2954,6 @@
       }
 
       updateAddressCounter();
-      setDashboardDerivedPending(true);
       setDirty(true);
       setRootState("saved", false);
       setAlert("", "");
@@ -3425,7 +3233,7 @@
 
       var detail = updateAfterSave(response, wasNew);
       if (!wasNew) {
-        await refreshDashboardFromServer();
+        syncDashboardPreview();
       }
       var outcome = saveOutcome(response, wasNew);
       if (outcome.warning || !isAutoSave) {
@@ -3444,7 +3252,7 @@
       if (isPersistedProjectResponse(errorPayload, normalized.status)) {
         var persistedDetail = updateAfterSave(errorPayload, wasNew);
         if (!wasNew) {
-          await refreshDashboardFromServer();
+          syncDashboardPreview();
         }
         var persistedOutcome = saveOutcome(errorPayload, wasNew);
         state.lastError = normalized;
@@ -3514,7 +3322,7 @@
       setAlert("", "");
       setDirty(false);
       if (!state.isNew) {
-        void refreshDashboardFromServer();
+        syncDashboardPreview();
       }
       return true;
     } catch (error) {
@@ -3634,27 +3442,10 @@
         });
       });
 
-      addListener(refs.costCenter, "input", function onCostCenterInput() {
-        if (!canManageProjectSettings()) { return; }
-        state.costCenterDirty = true;
-        removeFieldError(refs.costCenter);
-        markDirtyFromInput();
-      });
-      addListener(refs.costCenter, "change", function onCostCenterChange() {
-        if (!canManageProjectSettings()) { return; }
-        state.costCenterDirty = true;
-        removeFieldError(refs.costCenter);
-        markDirtyFromInput();
-      });
-
       [
         refs.budgetTotal,
         refs.costActual,
         refs.targetDate,
-        refs.completionPercent,
-        refs.plannedHours,
-        refs.loggedHours,
-        refs.grossFloorAreaM2
       ].forEach(function wireDashboardInput(element) {
         addListener(element, "input", function onDashboardInput() {
           if (!canManageProjectSettings()) { return; }
@@ -3745,10 +3536,6 @@
         refs.budgetTotal,
         refs.costActual,
         refs.targetDate,
-        refs.completionPercent,
-        refs.plannedHours,
-        refs.loggedHours,
-        refs.grossFloorAreaM2
       ].forEach(function syncSettingsControl(control) {
         try {
           if (!control) { return; }
@@ -4038,7 +3825,6 @@
         lastResponseStatus: state.lastResponseStatus,
         isDirty: state.isDirty,
         dashboardDirty: state.dashboardDirty,
-        costCenterDirty: state.costCenterDirty,
         isSaving: state.isSaving,
         isLoading: state.isLoading,
         lastSavedAt: state.lastSavedAt,
@@ -4092,7 +3878,7 @@
       isPersistedProjectResponse: isPersistedProjectResponse,
       normalizeProjectRole: normalizeProjectRole,
       isTrustedMessageEvent: isTrustedMessageEvent,
-      isBerlinDefaultFallback: isBerlinDefaultFallback,
+      isMunichDefaultFallback: isMunichDefaultFallback,
       normalizeGeocoderSuggestion: normalizeGeocoderSuggestion,
       geocoderSuggestionValue: geocoderSuggestionValue,
       geocoderSuggestionDisplayLabel: geocoderSuggestionDisplayLabel

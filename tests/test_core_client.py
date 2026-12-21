@@ -26,6 +26,23 @@ class _Response:
         ).encode("utf-8")
 
 
+def test_late_chunk_provisioning_invalidates_cached_link_and_reuses_core_project(monkeypatch):
+    monkeypatch.setenv("VECTOPLAN_APP_CORE_PROVISION_ON_PROJECT_CREATE", "true")
+    project = SimpleNamespace(
+        public_id="app-1", chunk_project_id="chunk-1", chunk_world_id="world_spawn",
+        chunk_universe_id="universe-1",
+        service_refs={"core": {"status": "ready", "core_project_id": "core-1"}},
+        metadata_json={"coreProvisioning": {"coreProjectId": "core-1"}},
+    )
+    assert core_client.core_project_id_from_project(project) is None
+    with patch.object(core_client.urllib.request, "urlopen", return_value=_Response()) as urlopen:
+        core_client.ensure_core_project_for_app_project(project)
+    assert json.loads(urlopen.call_args.args[0].data)["chunkWorldId"] == "world_spawn"
+    assert core_client.core_project_id_from_project(project) == "core-1"
+    project.chunk_world_id = "world-changed"
+    assert core_client.core_project_id_from_project(project) is None
+
+
 def test_ensure_core_project_persists_service_reference(monkeypatch):
     monkeypatch.setenv("VECTOPLAN_APP_CORE_PROVISION_ON_PROJECT_CREATE", "true")
     monkeypatch.setenv("VECTOPLAN_CORE_INTERNAL_URL", "http://vectoplan-core:5000")

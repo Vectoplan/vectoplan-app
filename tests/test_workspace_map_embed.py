@@ -50,6 +50,11 @@ class WorkspaceMapEmbedTests(unittest.TestCase):
             {"lat": "48.137154", "lon": "11.576124", "zoom": "18"},
         )
 
+    def test_empty_position_does_not_override_openlayer_default(self) -> None:
+        self.assertEqual(_map_project_view_params(project_payload={"lat": 0, "lon": 0}), {})
+        self.assertEqual(_map_project_view_params(project_payload={"lat": None, "lon": None}), {})
+        self.assertEqual(_map_project_view_params(project_payload={"lat": 51.5, "lon": 0})["lon"], "0")
+
     def test_address_change_produces_a_new_start_view(self) -> None:
         first = _map_project_view_params(
             project_payload={"latitude": 52.520008, "longitude": 13.404954}

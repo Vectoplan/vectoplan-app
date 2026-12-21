@@ -1,0 +1,41 @@
+<section class="vp-time" data-times-url="{{ _detail_path|e }}/times" aria-labelledby="timeTitle">
+  <header>
+    <div><h3 id="timeTitle">Stundenliste</h3><span data-time-scope></span></div>
+    <div class="vp-time-actions">
+      <button type="button" data-time-toggle hidden>Pause</button>
+      <button type="button" data-time-add aria-controls="timeForm" aria-expanded="false">+ Zeit nachtragen</button>
+      <a data-time-export class="vp-project-dashboard__action vp-project-dashboard__action--primary" download hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+        CSV exportieren
+      </a>
+    </div>
+  </header>
+  <div class="vp-time-hint"><span class="vp-time-state" data-time-state>Zeiterfassung</span>
+    <span>Nach 60 Minuten ohne Eingabe im aktiven Projekt pausiert die Erfassung.</span>
+  </div>
+  <form id="timeForm" hidden>
+    <label data-time-new>Datum<input name="day" type="date" required></label>
+    <label data-time-new>Stunden<input name="hours" type="number" min="0" max="24" step="1" value="1" required></label>
+    <label data-time-new>Minuten<input name="minutes" type="number" min="0" max="59" step="1" value="0" required></label>
+    <label class="vp-time-note"><span data-time-caption>Titel oder Beschreibung</span>
+      <input name="note" type="text" maxlength="300" list="timeTitles" placeholder="Planung" autocomplete="off">
+      <datalist id="timeTitles">
+        <option value="Planung"></option><option value="Entwurfsplanung"></option>
+        <option value="Abstimmung"></option><option value="Besprechung"></option>
+        <option value="Ortstermin"></option><option value="Büroarbeit"></option>
+      </datalist>
+    </label>
+    <button type="submit">Eintragen</button>
+  </form>
+  <div class="vp-time-range">
+    <label>Von <input data-time-from type="date"></label>
+    <label>Bis <input data-time-to type="date"></label>
+    <button type="button" data-time-reset hidden>Alle Tage</button>
+    <strong data-time-sum></strong>
+  </div>
+  <div class="vp-time-scroll" tabindex="0" aria-label="Erfasste Projektzeiten">
+    <table><thead><tr><th>Datum</th><th>Bearbeiter</th><th>Tätigkeit</th><th>Dauer</th><th aria-label="Aktionen"></th></tr></thead>
+    <tbody data-time-entries></tbody></table>
+  </div>
+  <p data-time-message role="status" hidden></p>
+</section>

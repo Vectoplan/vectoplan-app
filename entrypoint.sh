@@ -34,6 +34,11 @@ with a.app_context():
         print("DB init skipped:", ex)
 PY
 
+# One revision watcher per App container, independent of Gunicorn threads.
+if [[ -n "${VECTOPLAN_SCHALL_KEY:-}" && -n "${VECTOPLAN_CORE_INTERNAL_URL:-}" ]]; then
+  python -B -m services.acoustic_refresh &
+fi
+
 # Dev-Reload optional
 RELOAD=""
 if [[ "${FLASK_ENV:-}" == "development" ]]; then

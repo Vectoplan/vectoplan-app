@@ -1,0 +1,48 @@
+/* Shared chrome only. Sheet geometry and canvas coordinates stay at native scale. */
+.cad-app {--vp-scale:1;--vp-type:calc(16px * var(--vp-scale));--vp-line:#d2dce8}
+.cad-app:not(.studio-collapsed):not([data-space=preview]) {--dock:clamp(345px,calc(350px * var(--vp-scale)),min(540px,43vw))}
+.cad-app .studio-bar {min-width:0;flex-wrap:wrap;row-gap:5px}
+.cad-app :is(.studio-ui,.studio-side .studio-object,.studio-spaces button,.studio-tabs button,.studio-active select,#studio-fields label,#studio-fields input,#studio-fields select,#studio-objects button,#studio-objects summary,.studio-tree #scene-root) {font-size:var(--vp-type)}
+.cad-app :is(.studio-side small,.studio-object small,.studio-side .studio-object small,#studio-fields small,#studio-fields p) {font-size:calc(14px * var(--vp-scale))}
+.cad-app :is(.studio-bar,.studio-active) .cad-toolbar-icon {width:calc(20px * var(--vp-scale));height:calc(20px * var(--vp-scale))}
+/* Pan and zoom the drawing as a single sheet, including embedded SVG text. */
+.cad-app .vp-layout,.cad-app .vp-layout * {-webkit-user-select:none;user-select:none}
+.cad-app .vp-layout :is(input,textarea,[contenteditable=true]) {-webkit-user-select:text;user-select:text}
+.cad-app [id^="vp-"][hidden] {display:none!important}
+.cad-app[data-discipline] {--rail:calc(100px * var(--vp-scale))}
+.cad-app[data-discipline] :is(#studio-draw,.studio-spaces,.studio-commands,#studio-publish,#studio-building,#new-collection,#studio-files,#studio-scope,#studio-fields,#wall-options,.studio-annotations,.studio-lock,.cad-authoring,.vp-pencil,.vp-district,#building-panel,.studio-context) {display:none!important}
+#vp-tools {position:absolute;inset:0 auto 0 0;width:var(--rail);background:#f7f9fc;display:flex;flex-direction:column;gap:8px;padding:12px 5px;border-right:1px solid var(--vp-line);overflow:auto;z-index:12}
+#vp-tools button {padding:8px 3px;overflow-wrap:anywhere}
+#vp-actions {display:flex;align-items:center;flex:1;flex-wrap:wrap;gap:7px}
+#vp-actions strong {padding:3px 12px 3px 4px;color:#114984}
+#vp-actions button {border:1px solid var(--vp-line);padding:6px 12px;min-height:38px;height:auto;white-space:nowrap;font-size:inherit}
+#vp-actions .vp-main:not(:disabled) {background:#155fcc;color:white}
+#vp-actions .vp-main:not(:disabled):hover {background:#104892}
+#vp-actions select {max-width:230px}
+#vp-fields {display:grid;gap:12px;padding:12px 14px;line-height:1.42;overflow-wrap:anywhere}
+#vp-fields>* {min-width:0;margin:0}
+#vp-fields .vp-heading {display:grid;gap:4px;border-bottom:1px solid var(--vp-line);padding-bottom:10px}
+#vp-fields :is(small,p) {color:#465b74;font-size:calc(14px * var(--vp-scale))}
+#vp-fields .vp-warning {border-left:4px solid #d4870a;padding:9px;background:#fff7e2;color:#874509}
+#vp-fields .vp-controls {display:grid;gap:10px}
+#vp-fields label {display:grid;grid-template-columns: minmax(0, .9fr) minmax(0, 1fr) auto;gap:6px;align-items:center}
+#vp-fields label :is(input,select) {width:100%;padding:7px;min-height:40px}
+#vp-fields label :is(select,input[type=text]) {grid-column:2/-1}
+#vp-fields input[type=number] {text-align:right}
+#vp-fields dl {font-size:var(--vp-type);display:grid;grid-template-columns:1fr auto;gap:10px}
+#vp-fields dd {text-align:right;font-weight:600;margin:0}
+#vp-fields summary {cursor:pointer;color:#1152af}
+#vp-fields .vp-headline {text-decoration:underline;text-underline-offset:4px}
+#vp-announcement {position:fixed;bottom:15px;left:50%;transform:translateX(-50%);border-radius:8px;box-shadow:0 6px 22px #172b4424;background:#14365e;color:white;font-size:var(--vp-type);padding:12px 16px;z-index:100}
+#vp-announcement.vp-problem {background:#922433}
+.vp-busy #vp-actions {opacity:.55}
+.cad-app[data-discipline] .vp-marked {box-shadow:inset 5px 0 var(--vp-color)!important}
+.cad-app[data-discipline] svg .vp-marked {stroke:var(--vp-color)!important;filter:drop-shadow(0 0 3px var(--vp-color))}
+@media(max-width:790px) {
+  .cad-app:not(.studio-collapsed):not([data-space=preview]) {--dock:min(94vw,420px)}
+  #vp-actions {flex:1 0 100%;flex-wrap:nowrap;overflow-x:auto;padding-bottom:3px}
+  #vp-actions>* {flex-shrink:0}
+  .cad-app[data-discipline] {--rail:0px;--bar:52px}
+  #vp-tools {flex-direction:row;padding:4px;width:100%;height:var(--bar);overflow:auto}
+  #vp-tools button {flex:1;white-space:nowrap}
+}

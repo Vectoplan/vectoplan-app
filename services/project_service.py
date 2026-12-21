@@ -838,7 +838,11 @@ def _payload_has(source: Mapping[str, Any], *keys: str) -> bool:
 
 
 def _generated_project_cost_center(project: Any) -> str:
-    """Build a stable, readable cost centre from project name and public id."""
+    """Projects with a Filecloud reservation share one permanent offer number."""
+    from models.project_numbers import reference
+    if number := reference(project):
+        return _numbered_cost_center(project, number)
+    # Temporary objects and demo projects have no annual reservation.
 
     public_id = _safe_str(getattr(project, "public_id", None), "", 120)
     if not public_id:
@@ -855,15 +859,29 @@ def _generated_project_cost_center(project: Any) -> str:
     return f"KST-{slug}-{suffix}"[:80]
 
 
+def _numbered_cost_center(project: Any, number: str) -> str:
+    name = " ".join((project.name or "Projekt").split())
+    city = " ".join((project.city or "").split())
+    # Filecloud and the accounting interface accept 80 characters. Reserve
+    # room for the location even when an imported tender has a very long title.
+    suffix = f", {city[:48]}" if city else ""
+    return f"{number}-{name[:79-len(number)-len(suffix)].rstrip()}{suffix}"
+
+
 def _project_cost_center(project: Any) -> str:
+    from models.project_numbers import reference
+    if number := reference(project):
+        return _numbered_cost_center(project, number)
     settings = _safe_dict(getattr(project, "settings", None))
     return _safe_str(settings.get("cost_center"), "", 80) or _generated_project_cost_center(project)
 
 
 def _ensure_project_cost_center(project: Any) -> str:
     cost_center = _project_cost_center(project)
-    settings = _safe_dict(getattr(project, "settings", None))
-    if _safe_str(settings.get("cost_center"), "", 80) != cost_center:
+    settings = dict(_safe_dict(getattr(project, "settings", None)))
+    if settings.get("cost_center") != cost_center:
+        if settings.get("cost_center") and not re.match(r"^\d{2}AN-\d{3,}-", str(settings["cost_center"])):
+            settings.setdefault("previous_cost_center", settings["cost_center"])
         settings["cost_center"] = cost_center
         project.settings = settings
     return cost_center
@@ -1740,109 +1758,50 @@ def _enrich_project_payload_with_mapbox(
     *,
     existing_project: Any = None,
 ) -> Dict[str, Any]:
-    """Resolve address fields from the trusted server-side Mapbox adapter."""
-    if not _mapbox_geocoding_enabled():
-        return payload
-
+    """Resolve only submitted addresses and mark the default explicitly."""
+    from services.geocoding_client import default_munich_result
     present = set(payload.get("__present") or [])
-    address_was_submitted = "address_text" in present
+    if "address_text" not in present:
+        return payload
     address_text = _safe_str(payload.get("address_text"), "", 256)
-
-    if not address_was_submitted:
-        return payload
-
-    if not address_text:
-        _clear_geocoding_fields(payload)
-        return payload
-
-    if existing_project is not None and address_was_submitted:
-        old_address = _safe_str(
-            get_project_address_text(existing_project, allow_structured_fallback=True),
-            "",
-            256,
-        )
-        has_coordinates = (
-            _safe_float(getattr(existing_project, "latitude", None), None) is not None
-            and _safe_float(getattr(existing_project, "longitude", None), None) is not None
-        )
-        if old_address == address_text and has_coordinates:
+    selected = _safe_str(payload.get("address_mapbox_id"), "", 255)
+    if existing_project is not None and not selected:
+        old_address = get_project_address_text(existing_project, allow_structured_fallback=True)
+        if (old_address == address_text and address_text
+                and getattr(existing_project, "latitude", None) is not None
+                and getattr(existing_project, "longitude", None) is not None):
             return payload
 
-    if not callable(mapbox_geocode_address):
-        raise ProjectGeocodingError(
-            "mapbox_geocoder_unavailable",
-            "Die serverseitige Adresssuche ist nicht verf\u00fcgbar.",
-            status_code=503,
-            retryable=True,
-        )
+    result = {}
+    if address_text and address_text.casefold() not in {"de", "deutschland", "germany"} and (
+            _mapbox_geocoding_enabled() and callable(mapbox_geocode_address)):
+        try:
+            response = _safe_dict(mapbox_geocode_address(
+                address=selected or address_text, limit=1 if selected else 2, permanent=True,
+            ))
+        except MapboxGeocodingError:
+            response = {}
+        result = _safe_dict(response.get("result"))
+        if not result.get("is_fallback"):
+            if result.get("feature_type") in {"country", "region"}:
+                result = {}
+            elif selected and (result.get("mapbox_id") or result.get("id")) != selected:
+                result = {}
+            elif not selected and len(response.get("results") or []) > 1:
+                matches = [item for item in response["results"]
+                           if str(item.get("label") or "").casefold() == address_text.casefold()]
+                result = matches[0] if len(matches) == 1 else {}
 
-    selected_mapbox_id = _safe_str(payload.get("address_mapbox_id"), "", 255)
-    lookup_query = selected_mapbox_id or address_text
-
-    try:
-        response = mapbox_geocode_address(
-            address=lookup_query,
-            limit=1,
-            permanent=True,
-        )
-    except MapboxGeocodingError as exc:
-        raise ProjectGeocodingError(
-            getattr(exc, "code", "project_geocoding_failed"),
-            getattr(exc, "message", str(exc)),
-            status_code=getattr(exc, "status_code", 503),
-            retryable=getattr(exc, "retryable", False),
-        ) from exc
-    except Exception as exc:
-        raise ProjectGeocodingError(
-            "project_geocoding_failed",
-            "Die Projektadresse konnte nicht gepr\u00fcft werden.",
-            status_code=503,
-            retryable=True,
-        ) from exc
-
-    response = _safe_dict(response)
-    result = _safe_dict(response.get("result"))
-    if not result:
-        raise ProjectGeocodingError(
-            "project_address_not_found",
-            "F\u00fcr diese Eingabe wurde keine eindeutige Adresse gefunden.",
-            status_code=422,
-        )
-
-    resolved_mapbox_id = _safe_str(
-        result.get("mapbox_id") or result.get("id"),
-        "",
-        255,
-    )
-    is_fallback_result = bool(
-        result.get("is_fallback")
-        or _safe_str(result.get("provider"), "", 80) == "fallback/default_berlin"
-        or _safe_str(result.get("source"), "", 80) == "default_berlin"
-    )
-    if (
-        selected_mapbox_id
-        and resolved_mapbox_id != selected_mapbox_id
-        and not is_fallback_result
-    ):
-        raise ProjectGeocodingError(
-            "project_address_selection_mismatch",
-            "Die ausgew\u00e4hlte Adresse konnte nicht eindeutig best\u00e4tigt werden.",
-            status_code=422,
-        )
-
-    structured = _structured_address_payload_from_geocoder(
-        {"geocoder": result}
-    )
-    if (
-        _safe_float(structured.get("latitude"), None) is None
-        or _safe_float(structured.get("longitude"), None) is None
-    ):
-        raise ProjectGeocodingError(
-            "project_coordinates_unavailable",
-            "F\u00fcr diese Adresse konnten keine g\u00fcltigen Koordinaten ermittelt werden.",
-            status_code=422,
-        )
-
+    structured = _structured_address_payload_from_geocoder({"geocoder": result})
+    lat, lon = structured.get("latitude"), structured.get("longitude")
+    if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        result = default_munich_result("ambiguous_address" if address_text else "missing_address")
+        structured = _structured_address_payload_from_geocoder({"geocoder": result})
+    if result.get("is_fallback") and address_text and address_text != result.get("label"):
+        result = {**result, "original_query": address_text}
+    if payload.get("name") or getattr(existing_project, "name", None):
+        payload["setup_status"] = PROJECT_SETUP_CONFIGURED
+        present.add("setup_status")
     canonical_address = _safe_str(
         result.get("label") or result.get("address_text") or address_text,
         address_text,
@@ -1850,6 +1809,9 @@ def _enrich_project_payload_with_mapbox(
     )
     payload["address_text"] = canonical_address
     present.add("address_text")
+    # Clear stale address parts (e.g. a previous house number) on location changes.
+    for field in ("street", "house_number", "postal_code", "city", "region"):
+        structured.setdefault(field, None)
     for key, value in structured.items():
         payload[key] = value
         present.add(key)
@@ -3091,6 +3053,7 @@ def serialize_project(
         if private_settings_allowed:
             payload["settings"] = _safe_dict(getattr(project, "settings", None))
             payload["cost_center"] = _project_cost_center(project)
+            payload["settings"] = {**payload["settings"], "cost_center": payload["cost_center"]}
             payload["costCenter"] = payload["cost_center"]
         else:
             for private_key in (
@@ -3332,8 +3295,10 @@ def serialize_filecloud_project(
         address_text = get_project_address_text(project, allow_structured_fallback=True)
         can_edit = _safe_bool(getattr(access, "can_edit", False), False)
         can_manage = _safe_bool(getattr(access, "can_manage", False), False)
+        from services.filecloud_company import filecloud_metadata
         return {
             "public_id": public_id,
+            **filecloud_metadata(project),
             "name": _safe_str(getattr(project, "name", None), public_id, 160),
             "cost_center": _project_cost_center(project),
             "city": city,
@@ -3779,7 +3744,7 @@ def _apply_project_payload(project: Any, payload: Dict[str, Any]) -> Any:
                     "status": _safe_str(payload.get("geocode_status"), GEOCODE_STATUS_RESOLVED, 40),
                     "payload": _safe_dict(payload.get("geocode_payload")),
                     "updated_at": _iso(_utcnow()),
-                    "source": "mapbox-geocoding-v6",
+                    "source": _safe_dict(payload.get("geocode_payload")).get("source", "mapbox-geocoding-v6"),
                 }
             )
             geocode.pop("note", None)
@@ -4048,6 +4013,10 @@ def create_project(
     visibility = _normalize_visibility(payload.get("visibility"), PROJECT_VISIBILITY_PRIVATE)
     project_scope = PROJECT_SCOPE_ACCOUNT if auth_account_id else PROJECT_SCOPE_PERSONAL
     should_provision = _chunk_provisioning_enabled() if provision_chunk is None else bool(provision_chunk)
+    # Intranet clients open CAD/3D directly after POST /v1/projects. Complete
+    # the existing post-commit provisioning and permission sync before returning.
+    if _config_bool("VECTOPLAN_APP_WAIT_FOR_WORKSPACE", False):
+        defer_external_provisioning = False
 
     project = Project(
         owner_user_id=uid,
@@ -4087,7 +4056,6 @@ def create_project(
             **_safe_dict(payload.get("metadata")),
         },
     )
-    _ensure_project_cost_center(project)
 
     try:
         if payload.get("geocode_payload") or payload.get("geocode_status"):
@@ -4127,6 +4095,7 @@ def create_project(
 
         db.session.add(project)
         db.session.flush()
+        _ensure_project_cost_center(project)
         conv = _create_conversation_for_project(project, title=project.name)
 
         try:
@@ -4245,6 +4214,8 @@ def create_project(
                 _db_rollback_safely()
 
     if commit:
+        from services.mail_client import reserve
+        reserve(project)
         core_result = (
             {
                 "ok": True,
@@ -4314,6 +4285,7 @@ def update_project(
         _enrich_project_payload_with_mapbox(payload, existing_project=project)
     old_visibility = _normalize_visibility(getattr(project, "visibility", PROJECT_VISIBILITY_PRIVATE))
     _apply_project_payload(project, payload)
+    _ensure_project_cost_center(project)
     new_visibility = _normalize_visibility(getattr(project, "visibility", PROJECT_VISIBILITY_PRIVATE))
     conv = get_or_create_project_conversation(project, commit=False)
 

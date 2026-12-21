@@ -1314,3 +1314,6 @@ __all__ = [
     "_deep_merge_state",
     "_role_permission_defaults",
 ]
+# Register the time ledger with the same metadata used by the startup schema check.
+from .project_time import ProjectTime
+from .planning import AcousticBook, PlanningInput, StructuralBook

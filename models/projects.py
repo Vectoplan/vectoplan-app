@@ -2952,6 +2952,9 @@ def _define_project_model(*, extend_existing: bool = False):
 
 Project = _resolve_model("Project", "projects", _define_project_model)
 
+from . import project_numbers
+project_numbers.register(Project)
+
 
 # ─────────────────────────────────────────────────────────────
 # Convenience helpers

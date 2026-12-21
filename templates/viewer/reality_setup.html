@@ -1,0 +1,6 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Reality-Ergebnisse zuordnen · {{ project.name }}</title>
+<style>body{max-width:800px;margin:50px auto;padding:20px;font:16px system-ui;color:#173345;background:#f5f8fa}textarea{width:100%;height:300px;font:13px monospace}button{padding:12px 20px;margin-top:18px;font:inherit}p{line-height:1.5}</style></head><body>
+<h1>Reality-Ergebnisse zuordnen</h1><p>{{ project.name }}</p><p>Ordne die bereits gespeicherten Ergebnisversionen diesem privaten Testprojekt zu. Die Dateien bleiben im Geodatenbestand; das Projekt speichert ihre festen Referenzen und Prüfsummen.</p>
+<form method="post" action="{{ url_for('reality_preview.assign',project_id=project.public_id) }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label for="manifest">Ergebnismanifest</label><textarea id="manifest" name="manifest" required></textarea><button type="submit">Ergebnisse zuordnen und ansehen</button></form>
+</body></html>

@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Projekt auswählen · VECTOPLAN</title>
+<style>
+body{background:#f2f6fa;color:#193451;font:15px/1.5 system-ui;margin:0 auto;max-width:640px;padding:20px}
+h1{font-size:24px} form,a{display:flex;gap:8px;margin:9px 0}
+input,button,a{border-radius:8px;background:white;padding:13px;border:1px solid #d5dfeb;color:inherit;font:inherit}
+input{flex:1;min-width:0}button{background:#1d599f;color:white;cursor:pointer}a{justify-content:space-between;text-decoration:none}
+a:hover{border-color:#1d599f}small{color:#516c89;overflow-wrap:anywhere}
+</style>
+<main><h1>Projekt auswählen</h1>
+{% if path %}<small>Wiki · {{ path }}</small>{% endif %}
+<form><input type="hidden" name="allow_embed" value="1"><input type="hidden" name="wiki" value="{{ path }}"><input name="q" value="{{ request.args.get('q','') }}" placeholder="Projekt suchen" aria-label="Projekt suchen"><button>Suchen</button></form>
+{% for p in items if p.public_id and not p.is_demo and not p.archived_at %}
+<a target="_top" href="{{ editor_url(p.public_id) }}">{{p.name}}<span>→</span></a>
+{% else %}Keine passenden Projekte gefunden.{% endfor %}</main></html>

@@ -139,21 +139,19 @@ Projekt-Sidebar | Workspace
 
 Links befindet sich die Projekt-Sidebar mit aktueller Projektkarte, Suchfeld, Projektliste und Button für ein neues Projekt. Rechts befindet sich der Workspace mit Toolbar und iframe.
 
-Die Toolbar enthält aktuell:
+Über die Seitenleiste wählt man Projekt, Karte, 3D, CAD, LV, Dateien, Statik, Energie oder Schall. Der Textbutton in der Stundenliste pausiert die Zeiterfassung für das aktuelle Projekt im jeweiligen Browsertab.
 
-```text
-Projekt
-Map
-3D
-2D
-LV
-Dateien
-Tragwerksberechnung
-Energieberechnung
-Schallschutzberechnung
-Theme
-Öffnen
-```
+### Projekt-Cockpit und Stundenliste
+
+Projektbudget, Ist-Kosten und Zieltermin lassen sich mit der entsprechenden Berechtigung direkt in den Karten ändern. Ohne eindeutige Adresse verwendet die App den als Standard gekennzeichneten Marienplatz in München (48.137154, 11.576124). Für die Kostenstelle verwendet sie die reservierte Filecloud-Angebotsnummer, etwa `26AN-001-Umbau, München`. Bei langen Titeln kürzt sie den Namen für das 80-Zeichen-Feld.
+
+- Die automatische Zeit beginnt mit der ersten Eingabe im eingebetteten Arbeitsbereich. Sie läuft beim Wechsel der Werkzeuge im Projekt weiter. Sie endet bei einem Projektwechsel, dem Verlassen des aktiven Fensters, beim Pausieren oder spätestens 60 Minuten nach der letzten Eingabe. Überlappende automatische Intervalle werden pro Person auch über Projektgrenzen hinweg nur einmal gezählt.
+- Die Stundenliste fasst automatische Zeiten je Person und Tag als **Planung** zusammen. **Titel ändern** speichert einen eigenen Titel oder eine Beschreibung für die gesamte Zeile. Auch später erfasste Zeiten dieses Tages fließen dort ein. Die CSV zeigt die Tätigkeit ohne Dienstnamen oder Erfassungsart.
+- Über **Zeit nachtragen** lassen sich Datum, Dauer und ein optionaler Titel ergänzen. Manuelle Buchungen werden zusätzlich gezählt. Wer parallel im Projekt arbeitet, kann die Automatik dafür vorher pausieren. Eigene manuelle Buchungen können gelöscht werden.
+- **Von** und **Bis** begrenzen Liste und CSV-Export einschließlich beider Tage in der Zeitzone Europe/Berlin. Die Projektleitung mit Verwaltungsrechten sieht das Team, andere Bearbeitende sehen ihre eigenen Zeiten. Die CSV enthält eine Gesamtzeile. Die Gesamtsumme bezieht sich auf die gespeicherten Sekunden.
+- Die Dienste melden ausschließlich ein Aktivitätssignal. Die App übermittelt Zeitintervalle etwa alle 15 Sekunden. Bei anhaltenden Verbindungsfehlern können noch ungespeicherte Zeiten verloren gehen.
+
+Die zentrale Datei für das Aktivitätssignal ist `static/js/chat/activity.js`. Nach Änderungen verteilt `python ../../scripts/sync_activity.py` die Datei aus dem App-Verzeichnis an die fünf eingebetteten Dienste. Mit `--check` lässt sich die Übereinstimmung prüfen.
 
 Der sichtbare Chat ist nicht mehr Bestandteil der Hauptoberfläche. Entfernt wurden:
 
