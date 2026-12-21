@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ project_name }} · Reality-Ansicht</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f6;color:#173345;font:15px system-ui,sans-serif}header{display:flex;gap:24px;align-items:center;justify-content:space-between;padding:18px 24px;background:white;border-bottom:1px solid #d3dee7}h1{font-size:20px;margin:0}header a{color:#146181}main{display:grid;grid-template-columns:300px 1fr;height:calc(100vh - 80px)}aside{padding:22px;overflow:auto;background:#f8fafc;border-right:1px solid #d3dee7}label{display:block;margin:18px 0 8px}select,button{font:inherit;padding:10px;border:1px solid #afc4d2;border-radius:7px;background:white;max-width:100%}select{width:100%}button{cursor:pointer;margin:3px}button:hover{background:#e4f2fa}p{line-height:1.5}small{color:#516b7a}#stage{position:relative;min-width:0;overflow:hidden}canvas{width:100%;height:100%;display:block;touch-action:none}#status{position:absolute;bottom:16px;left:16px;background:#ffffffed;padding:9px 14px;border-radius:8px;pointer-events:none}#note{font-size:13px}hr{border:0;border-top:1px solid #d3dee7;margin:22px 0}@media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:auto minmax(350px,1fr);height:auto}aside{border:0}#stage{height:65vh}}
+</style></head><body>
+<header><div><small>VECTOPLAN · REALITY-TEST</small><h1>{{ project_name }}</h1></div><a href="/project={{ project_id }}/einstellungen" target="_top">Zurück zum Projekt</a></header>
+<main><aside><label for="variant">Ergebnis vergleichen</label><select id="variant">{% for item in variants %}<option value="{{ item.id }}">{{ item.label }}</option>{% endfor %}</select>
+<p id="note"></p><button id="facade">Aufnahmeansicht</button><button id="overview">Gesamtgebäude</button><button id="wire">Kanten an/aus</button><button id="baseline">LoD2-Basis an/aus</button>
+<hr><p><strong>Navigation</strong><br>Ziehen: drehen<br>Rechte Maustaste: verschieben<br>Mausrad: zoomen</p><p><strong>Durch das Modell bewegen</strong><br>W/A/S/D: vor/zurück und seitlich<br>Q/E: ab-/aufsteigen<br>Umschalt: größere Schritte</p>
+<small>Die Ansicht zeigt experimentelle Kandidaten. Unbeobachtete Flächen bleiben grau. Leere Innenräume sind keine rekonstruierten Räume.</small><hr><a id="download">GLB herunterladen</a></aside>
+<section id="stage" aria-label="Interaktive 3D-Ergebnisse"><canvas id="model-canvas" tabindex="0" aria-label="3D-Modell, mit Maus und W A S D bewegen"></canvas><div id="status" role="status">Modell wird geladen…</div></section></main>
+<script id="reality-config" type="application/json">{{ {'projectId':project_id,'variants':variants}|tojson }}</script>
+<script type="module" src="{{ url_for('static',filename='js/reality/reality_preview.js') }}"></script>
+</body></html>

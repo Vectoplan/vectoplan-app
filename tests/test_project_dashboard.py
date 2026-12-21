@@ -186,7 +186,14 @@ class ProjectDashboardContractTests(unittest.TestCase):
             template,
         )
         self.assertIn("Projekt-Cockpit", cockpit)
-        self.assertIn("ohne geschätzte Fantasiewerte", cockpit)
+        self.assertIn("viewer/partials/project_time.html", cockpit)
+        self.assertNotIn("Systemstatus", cockpit)
+        self.assertNotIn("Nächste Schritte", cockpit)
+        self.assertNotIn("Projektfortschritt", cockpit)
+        self.assertNotIn("Teammitglieder", cockpit)
+        controls = (self.root / "templates/viewer/partials/project_dashboard_settings.html").read_text(encoding="utf-8")
+        self.assertEqual(controls.count('form="projectForm"'), 3)
+        self.assertNotIn("Steuerungsdaten", controls)
 
     def test_dashboard_fields_are_saved_inside_project_settings(self) -> None:
         script = (
@@ -195,18 +202,20 @@ class ProjectDashboardContractTests(unittest.TestCase):
 
         self.assertIn('budgetTotal: queryById("projectBudgetTotal")', script)
         self.assertIn("if (state.dashboardDirty && canManageProjectSettings())", script)
-        self.assertIn("if (state.costCenterDirty && canManageProjectSettings()", script)
-        self.assertIn("refs.completionPercent", script)
-        self.assertIn("refs.grossFloorAreaM2", script)
+        self.assertNotIn("payload.cost_center =", script)
+        self.assertNotIn("refs.completionPercent", script)
+        self.assertNotIn("refs.grossFloorAreaM2", script)
         self.assertIn("state.dashboardDirty = true", script)
         self.assertIn("function validateOptionalDashboardNumber", script)
-        self.assertIn("await refreshDashboardFromServer()", script)
+        self.assertIn("syncDashboardPreview();", script)
         self.assertIn("function syncDashboardPreview()", script)
-        self.assertIn("data-dashboard-budget-total", script)
+        self.assertIn("data-dashboard-cost-summary", script)
 
     def test_dashboard_assets_use_the_same_new_cache_revision(self) -> None:
         template = (self.root / "templates" / "viewer" / "project.html").read_text(encoding="utf-8")
-        self.assertEqual(template.count("project-cockpit-20260901-2"), 2)
+        for asset in ("project_workspace.css", "project_form.js", "project_time.js"):
+            line, = (line for line in template.splitlines() if f"/{asset}'" in line)
+            self.assertIn("project-time-20261213-2", line)
 
     def test_server_deep_merges_and_protects_dashboard_settings(self) -> None:
         service = (self.root / "services" / "project_service.py").read_text(encoding="utf-8")

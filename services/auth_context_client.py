@@ -1119,7 +1119,9 @@ class VectoplanAuthClient:
         for key, value in incoming_headers.items():
             normalized = _mask_header_name(key)
             if normalized in FORWARDED_HEADER_ALLOWLIST:
-                text = _safe_str(value)
+                # All localhost services share one Cookie header. The auth
+                # cookie may be at the end, beyond the usual text field limit.
+                text = _safe_str(value, max_len=0) if normalized == "cookie" else _safe_str(value)
                 if text:
                     canonical_name = self._canonical_header_name(normalized)
                     headers[canonical_name] = text
@@ -1164,7 +1166,7 @@ class VectoplanAuthClient:
         incoming_headers: Mapping[str, Any],
         json_body: Optional[Mapping[str, Any]],
     ) -> str:
-        cookie = _safe_str(incoming_headers.get("Cookie") or incoming_headers.get("cookie"))
+        cookie = _safe_str(incoming_headers.get("Cookie") or incoming_headers.get("cookie"), max_len=0)
         authorization = _safe_str(incoming_headers.get("Authorization") or incoming_headers.get("authorization"))
         user_agent = _safe_str(incoming_headers.get("User-Agent") or incoming_headers.get("user-agent"))
         forwarded_for = _safe_str(incoming_headers.get("X-Forwarded-For") or incoming_headers.get("x-forwarded-for"))

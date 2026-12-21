@@ -64,9 +64,14 @@ def _chunk_refs(project: Any) -> dict[str, Any]:
 
 
 def core_project_id_from_project(project: Any) -> str | None:
-    """Return the App-owned Core reference without contacting another service."""
+    """Return the cached link only while it targets the current Chunk world."""
     refs = _service_refs(project)
     core = refs.get("core") if isinstance(refs.get("core"), Mapping) else {}
+    # Core may have been created before the asynchronous Chunk worker finished.
+    # A missing or changed ID must trigger the existing by-app sync on CAD access.
+    for key, value in _chunk_refs(project).items():
+        if value and value != _text(core.get(key)):
+            return None
     metadata = getattr(project, "metadata_json", None)
     metadata = dict(metadata) if isinstance(metadata, Mapping) else {}
     provisioning = metadata.get("coreProvisioning")

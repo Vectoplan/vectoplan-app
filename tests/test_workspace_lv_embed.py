@@ -62,3 +62,17 @@ def test_lv_embed_forwards_only_the_explicit_desktop_embed_marker() -> None:
         "allow_embed": ["1"],
         "client_source": ["desktop"],
     }
+
+
+def test_private_cost_book_is_bound_to_account_and_project(monkeypatch):
+    import hmac
+    monkeypatch.setenv("VECTOPLAN_APP_CORE_SERVICE_API_KEY","test-model")
+    def grant(project,account):
+        data={**_owner_project(),"public_id":project,"auth_account_id":account}
+        url=build_workspace_embed_result(WORKSPACE_LV,project_payload=data,current_user={"authenticated": True}).url
+        token=parse_qs(urlsplit(url).fragment)["model_access"][0]
+        scope,sig=token.rsplit(".",1)
+        assert hmac.digest(b"test-model",f"lv-model-v1:{project}:{scope}".encode(),"sha256").hex()==sig
+        assert scope.split(".")[1]=="manage"
+        return scope.split(".")[0]
+    assert grant("prj_a","ACME")==grant("prj_b","ACME")!=grant("prj_c","OTHER")

@@ -42,6 +42,7 @@ from flask import (
     url_for,
 )
 from werkzeug.wrappers import Response
+from services.mobile_ui import greeting_name, is_mobile_client, mobile_url
 
 
 # ─────────────────────────────────────────────────────────────
@@ -622,7 +623,7 @@ def _workspace_csp_header_value() -> str:
         vergabe = urlsplit(_config_url("VECTOPLAN_VERGABE_PUBLIC_URL", "http://localhost:5203/vergabe"))
         vergabe_origins = [urlunsplit((vergabe.scheme, vergabe.netloc, "", "", ""))]
         if vergabe.hostname in {"localhost", "127.0.0.1", "::1"}:
-            vergabe_origins.extend(f"{vergabe.scheme}://{host}" + (f":{vergabe.port}" if vergabe.port else "") for host in ("localhost", "127.0.0.1", "[::1]"))
+            vergabe_origins.extend(f"{vergabe.scheme}://{host}" + (f":{vergabe.port}" if vergabe.port else "") for host in ("localhost", "127.0.0.1"))
 
         frame_src_items = [
             "'self'",
@@ -900,13 +901,19 @@ def _auth_problem_html_response(
 ) -> Response:
     auth = _safe_dict(current_user)
     auth_dependency = _auth_dependency_payload() if status_code == 503 else {}
+    login_project = (request.view_args or {}).get("project_id") or ""
+    if not (request.args.get("allow_embed") == "1"
+            and status_code in (401, 403)
+            and reason in {"demo_mode_not_allowed", "login_required", "authentication_required"}
+            and login_project.startswith("prj_")):
+        login_project = ""
 
     html = """
 <!doctype html>
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <title>{{ title }} | VECTOPLAN</title>
+  <title>{{ "Anmelden" if login_project else title }} | VECTOPLAN</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
     :root {
@@ -1040,13 +1047,43 @@ def _auth_problem_html_response(
   </style>
 </head>
 <body>
+  {% if not login_project %}
   <header class="header">
     <div class="header__inner">
       <a class="header-logo" href="/">VECTOPLAN</a>
     </div>
   </header>
+  {% endif %}
   <main class="content">
     <section class="error-panel" aria-labelledby="error-title">
+      {% if login_project %}
+      <h1 id="error-title">Für dieses Projekt anmelden</h1>
+      <p class="error-text">Nach der Anmeldung öffnet sich der gewählte Arbeitsbereich.</p>
+      <a class="btn-error" href="" id="project-login">Anmelden</a>
+      <script>
+        // Reply only to the platform's existing handshake. It retains the
+        // original workspace URL and owns the login dialog.
+        const login = document.getElementById("project-login");
+        let parentOrigin;
+        function promptLogin() {
+          window.parent.postMessage({
+            type: "vectoplan:project:login-required",
+            projectId: {{ login_project|tojson }}
+          }, parentOrigin);
+        }
+        window.addEventListener("message", function (event) {
+          if (parentOrigin || event.source !== window.parent || !event.data ||
+              event.data.type !== "vectoplan:platform:request-project" || event.origin === "null") return;
+          parentOrigin = event.origin;
+          promptLogin();
+        });
+        login.addEventListener("click", function (event) {
+          if (!parentOrigin) return;
+          event.preventDefault();
+          promptLogin();
+        });
+      </script>
+      {% else %}
       <p class="error-number" aria-hidden="true">{{ status_code }}</p>
       <h1 id="error-title">{{ title }}</h1>
       <p class="error-text">{{ message }}</p>
@@ -1060,6 +1097,7 @@ def _auth_problem_html_response(
       <div class="meta">
         Status {{ status_code }} · <code>{{ reason }}</code>
       </div>
+      {% endif %}
     </section>
   </main>
 </body>
@@ -1085,6 +1123,7 @@ def _auth_problem_html_response(
             status_code=status_code,
             reason=reason,
             login_url=login_url,
+            login_project=login_project,
             auth=auth,
             auth_dependency=auth_dependency,
         )
@@ -1579,6 +1618,8 @@ def _new_project_payload(current_user: Optional[Mapping[str, Any]] = None) -> Di
             "cad2dPagePath": "",
             "lvPagePath": "",
             "filesPagePath": "",
+            "qsPagePath": "",
+            "mailPagePath": "",
             "structuralCalculationPagePath": "",
             "energyCalculationPagePath": "",
             "soundProtectionCalculationPagePath": "",
@@ -1843,6 +1884,7 @@ def _project_payload_for_template(
 
         existing_paths = _safe_dict(payload.get("paths"))
         existing_paths.update({key: value for key, value in paths.items() if value is not None})
+
         payload["paths"] = existing_paths
 
         payload["isNew"] = False
@@ -1902,6 +1944,8 @@ def _project_paths(public_id: str, *, is_demo: bool = False) -> Dict[str, str]:
             "cad2dPagePath": "",
             "lvPagePath": "",
             "filesPagePath": "",
+            "qsPagePath": "",
+            "mailPagePath": "",
             "structuralCalculationPagePath": "",
             "energyCalculationPagePath": "",
             "soundProtectionCalculationPagePath": "",
@@ -1926,6 +1970,8 @@ def _project_paths(public_id: str, *, is_demo: bool = False) -> Dict[str, str]:
         "cad2dPagePath": f"/ui/project/{public_id_q}/cad2d",
         "lvPagePath": f"/ui/project/{public_id_q}/lv",
         "filesPagePath": f"/ui/project/{public_id_q}/files",
+        "qsPagePath": f"/ui/project/{public_id_q}/qs",
+        "mailPagePath": f"/ui/project/{public_id_q}/mail",
         "structuralCalculationPagePath": f"/ui/project/{public_id_q}/structural-calculation",
         "energyCalculationPagePath": f"/ui/project/{public_id_q}/energy-calculation",
         "soundProtectionCalculationPagePath": f"/ui/project/{public_id_q}/sound-protection-calculation",
@@ -1972,6 +2018,11 @@ def _workspace_context_for_project(
 
         existing_paths = _safe_dict(project_payload.get("paths"))
         existing_paths.update({key: value for key, value in paths.items() if value is not None})
+
+        if is_mobile_client(request):
+            for key, value in existing_paths.items():
+                if key.endswith("PagePath") or key in {"projectUrl", "projectPublicUrl", "initialEditorUrl"}:
+                    existing_paths[key] = mobile_url(value)
 
         return {
             "chat_id": chat_id,
@@ -2911,7 +2962,7 @@ def _render_project_shell(
 
         workspace_paths = dict(workspace.get("paths") or {})
 
-        project_sidebar = _project_sidebar_context(
+        project_sidebar = {"enabled": False, "items": []} if is_mobile_client(request) else _project_sidebar_context(
             selected_project=selected_project,
             conversation=conversation,
             current_user=effective_current_user,
@@ -2933,6 +2984,8 @@ def _render_project_shell(
             "2d",
             "lv",
             "files",
+            "qs",
+            "mail",
             "structural_calculation",
             "energy_calculation",
             "sound_protection_calculation",
@@ -2969,7 +3022,7 @@ def _render_project_shell(
             status_code,
         )
 
-        return _finalize_html_response(resp, no_store=False, workspace_shell=True)
+        return _finalize_html_response(resp, no_store=True, workspace_shell=True)
 
     except PermissionDenied as exc:
         return _permission_error_response(exc)
@@ -2996,7 +3049,7 @@ def _render_demo_shell_or_new(current_user: Mapping[str, Any]) -> Response:
     if _is_demo_context(current_user):
         demo_project = _load_current_demo_project()
         if demo_project is not None:
-            return _render_project_shell(selected_project=demo_project, is_new=False)
+            return _render_project_shell(selected_project=demo_project, is_new=False, initial_workspace="map")
 
     return _render_project_shell(selected_project=None, is_new=True)
 
@@ -3004,6 +3057,18 @@ def _render_demo_shell_or_new(current_user: Mapping[str, Any]) -> Response:
 # ─────────────────────────────────────────────────────────────
 # Root / project shell routes
 # ─────────────────────────────────────────────────────────────
+
+def _render_mobile_dashboard(current_user: Mapping[str, Any]) -> Response:
+    # No conversation, world provisioning or workspace/preload frames on home.
+    auth_context = _platform_auth_context()
+    profile = _safe_dict(getattr(getattr(auth_context, "user", None), "raw", {}))
+    response = make_response(render_template(
+        "mobile_dashboard.html",
+        greeting_name=greeting_name(dict(current_user), profile),
+        can_create=_is_persistent_context(current_user),
+    ))
+    return _finalize_html_response(response, no_store=True, workspace_shell=True)
+
 
 @bp.get("/")
 def project_root() -> Response:
@@ -3013,13 +3078,16 @@ def project_root() -> Response:
         if _is_access_blocked_context(current_user):
             return _blocked_response(current_user)
 
+        if is_mobile_client(request):
+            return _render_mobile_dashboard(current_user)
+
         project_id = _current_project_identifier_from_request()
 
         if project_id:
             project = _load_selected_project(project_id)
 
             if project is not None:
-                return _render_project_shell(selected_project=project, is_new=False)
+                return _render_project_shell(selected_project=project, is_new=False, initial_workspace="map")
 
         if _is_demo_context(current_user):
             return _render_demo_shell_or_new(current_user)
@@ -3059,7 +3127,7 @@ def project_by_equals(project_id: str) -> Response:
         return _render_project_shell(
             selected_project=project,
             is_new=False,
-            initial_workspace="2d",
+            initial_workspace="map",
         )
 
     except PermissionDenied as exc:
@@ -3085,6 +3153,8 @@ def project_workspace_by_equals(project_id: str, workspace: str) -> Response:
         "lv": "lv",
         "files": "files",
         "file": "files",
+        "qs": "qs",
+        "mail": "mail",
         "dateien": "files",
         "structural-calculation": "structural_calculation",
         "structural_calculation": "structural_calculation",
@@ -3114,7 +3184,7 @@ def project_workspace_by_equals(project_id: str, workspace: str) -> Response:
         if _is_access_blocked_context(current_user):
             return _blocked_response(current_user)
         if _is_new_project_identifier(project_id):
-            return redirect("/project=new", code=302)
+            return redirect(mobile_url("/project=new") if is_mobile_client(request) else "/project=new", code=302)
         project = _load_selected_project(project_id)
         if project is None:
             return _json_error(
@@ -3141,7 +3211,8 @@ def project_workspace_by_equals(project_id: str, workspace: str) -> Response:
 @bp.get("/project/<project_id>")
 def project_by_path(project_id: str) -> Response:
     try:
-        return redirect(f"/project={_safe_quote(project_id)}", code=302)
+        target = f"/project={_safe_quote(project_id)}"
+        return redirect(mobile_url(target) if is_mobile_client(request) else target, code=302)
     except Exception:
         return redirect("/", code=302)
 
@@ -3153,6 +3224,9 @@ def projects_list_page() -> Response:
 
         if _is_access_blocked_context(current_user):
             return _blocked_response(current_user)
+
+        if is_mobile_client(request):
+            return _render_mobile_dashboard(current_user)
 
         if _is_demo_context(current_user):
             return _render_demo_shell_or_new(current_user)

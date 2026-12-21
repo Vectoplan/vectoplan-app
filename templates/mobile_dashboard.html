@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Deine Projekte · VECTOPLAN Mobile</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile_dashboard.css') }}?v=20260913-blue-1">
+  <script defer src="{{ url_for('static', filename='js/mobile_dashboard.js') }}?v=20260913-1"></script>
+</head>
+<body>
+  <main class="dashboard">
+    <header class="welcome">
+      <div><p class="eyebrow">DEIN ARBEITSPLATZ</p><h1>Hallo{% if greeting_name %} {{ greeting_name }}{% endif %}<span class="greeting-dot">!</span></h1></div>
+      <span class="avatar" aria-hidden="true">{{ greeting_name[:1]|upper if greeting_name else 'V' }}</span>
+    </header>
+    <p class="intro">Was möchtest du heute angehen?</p>
+
+    <section class="quick-actions" aria-label="Schnellaktionen">
+      <button class="action action--scan" id="scan-button" type="button" aria-haspopup="dialog" aria-controls="scan-info">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 11V4h7m12 0h7v7M3 21v7h7m12 0h7v-7M9 24V12l7-5 7 5v12ZM9 16h14M14 24v-5h4v5"/></svg>
+        <strong>Gebäude scannen</strong><span>Native Aufnahme</span>
+      </button>
+      <button class="action action--placeholder" type="button" disabled aria-label="XY – demnächst verfügbar">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="5" width="8" height="8" rx="2"/><rect x="19" y="5" width="8" height="8" rx="2"/><rect x="5" y="19" width="8" height="8" rx="2"/><path d="M23 19v8m-4-4h8"/></svg>
+        <strong>XY</strong><span>Demnächst</span>
+      </button>
+    </section>
+
+    <section class="projects" aria-labelledby="projects-title">
+      <div class="section-heading"><h2 id="projects-title">Deine Projekte</h2><span id="project-count" class="count" hidden></span></div>
+      {% if can_create %}
+      <a class="create-project" href="/project=new?allow_embed=1&amp;client_source=mobile"><span aria-hidden="true">＋</span> Neues Projekt anlegen</a>
+      {% else %}
+      <p class="hint">Melde dich mit deinem VECTOPLAN-Konto an, um eigene Projekte anzulegen.</p>
+      {% endif %}
+      <label class="search" id="project-search-label" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+        <span class="sr-only">Projekte durchsuchen</span><input id="project-search" type="search" placeholder="Projekt suchen …" autocomplete="off">
+      </label>
+      <p id="project-status" class="status" role="status" aria-live="polite">Projekte werden geladen …</p>
+      <button id="project-retry" class="retry" type="button" hidden>Erneut versuchen</button>
+      <ul id="project-list" class="project-list" aria-label="Projektliste" aria-busy="true"></ul>
+      <p id="project-limit" class="hint" hidden>Hier werden die letzten 200 Projekte angezeigt.</p>
+      <noscript><p>Aktiviere JavaScript, um deine Projektliste zu laden.</p></noscript>
+    </section>
+  </main>
+
+  <dialog id="scan-info" aria-labelledby="scan-title" aria-describedby="scan-description">
+    <form method="dialog">
+      <span class="eyebrow">GEBÄUDE SCANNEN</span>
+      <h2 id="scan-title">Mit der nativen Aufnahme starten</h2>
+      <p id="scan-description">Öffne in der Android-App oben „Native Aufnahme“, um zum vorhandenen Aufnahmebereich zu wechseln. Dieser Dashboard-Button ist noch nicht mit dem Scanner verbunden. Im Browser ist die Gebäudeaufnahme nicht verfügbar.</p>
+      <button class="create-project" type="submit" autofocus>Verstanden</button>
+    </form>
+  </dialog>
+</body>
+</html>

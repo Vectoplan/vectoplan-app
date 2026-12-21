@@ -12,7 +12,7 @@ const project = 'prj_test_12345678';
 const base = `/project=${project}`;
 const workspaces = [
   ['project', 'einstellungen'], ['map', 'map'], ['3d', '3d'], ['2d', '2d'],
-  ['lv', 'lv'], ['files', 'file'], ['structural_calculation', 'statik'],
+  ['lv', 'lv'], ['qs', 'qs'], ['files', 'file'], ['mail', 'mail'], ['structural_calculation', 'statik'],
   ['energy_calculation', 'energie'], ['sound_protection_calculation', 'schallschutz'],
 ];
 
@@ -127,6 +127,33 @@ test('project updates preserve the current workspace and the URL prefix', () => 
   assert.equal(f.changes.length, 0);
 });
 
+test('mobile frames retain their own history after creation and workspace changes', () => {
+  const f = fixture('/project=new?allow_embed=1&client_source=mobile', true);
+  f.context.wireWorkspaceHistory();
+  assert.equal(typeof f.handlers.popstate, 'function');
+  f.navigate('project', 'vectoplan:project:created');
+  assert.equal(f.window.location.pathname, `${base}/einstellungen`);
+  f.navigate('3d');
+  assert.equal(f.window.location.pathname, `${base}/3d`);
+  assert.equal(f.window.location.searchParams.get('client_source'), 'mobile');
+  assert.equal(f.sent.length, 0);
+  const editor = new URL(f.context.desktopEmbedUrl('http://127.0.0.1:5100/editor'));
+  assert.equal(editor.searchParams.get('client_source'), 'mobile');
+  assert.equal(editor.searchParams.get('allow_embed'), '1');
+});
+
+test('mobile project switching and new-project links keep presentation markers', () => {
+  const mobile = projectSidebarFixture(`${base}?allow_embed=1&client_source=mobile`);
+  for (const id of ['new', 'prj_next']) {
+    const url = new URL(mobile.buildProjectHref(id));
+    assert.equal(url.pathname, `/project=${id}`);
+    assert.equal(url.searchParams.get('client_source'), 'mobile');
+    assert.equal(url.searchParams.get('allow_embed'), '1');
+  }
+  const foreignUrl = 'https://example.org/';
+  assert.equal(mobile.preserveDesktopEmbedMarkers(foreignUrl), foreignUrl);
+});
+
 test('embedded shells relay all workspace paths and leave history to the platform', () => {
   const f = fixture(undefined, true);
   f.context.wireWorkspaceHistory();
@@ -170,4 +197,20 @@ test('3D navigation is reflected before editor readiness', async () => {
   assert.equal(await f.context.setWorkspaceMode('3d'), true);
   assert.equal(f.window.location.pathname, `${base}/3d`);
   assert.ok(f.uiState.pendingEditorWorkspace);
+});
+
+test('initial map view preloads the 3D frame only when that workspace is available', async () => {
+  for (const available of [false, true]) {
+    const { context } = fixture();
+    const frame = { dataset: {}, src: 'about:blank', getAttribute() { return this.src; } };
+    Object.assign(context, {
+      viewerFrame: () => null, editorPreloadFrame: () => frame,
+      isWorkspaceModeAllowed: mode => mode !== '3d' || available,
+      applyIframeCapabilities() {}, makeIframeLoadHandlers() {}, syncWorkspaceGating() {},
+      desktopEmbedUrl: url => url, setWorkspaceMode: async () => true,
+      URLSearchParams, location: { search: '?mode=map' },
+    });
+    await context.applyInitialWorkspaceMode();
+    assert.equal(frame.src, available ? '/3d' : 'about:blank');
+  }
 });

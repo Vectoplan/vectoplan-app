@@ -48,6 +48,17 @@ def test_cad_embed_forwards_core_reference_without_chunk_coordinates() -> None:
     assert "token" not in query
 
 
+def test_cad_embed_forwards_the_project_position_without_parcels() -> None:
+    result = build_workspace_embed_result(
+        WORKSPACE_CAD2D,
+        project_payload={**_project(), "latitude": 48.137154, "longitude": 11.576124},
+        current_user={"authenticated": True, "persistent": True},
+    )
+    query = parse_qs(urlsplit(result.url).query)
+    assert query["lon"] == ["11.576124"]
+    assert query["lat"] == ["48.137154"]
+
+
 def test_cad_embed_requires_a_ready_core_reference() -> None:
     result = build_workspace_embed_result(
         WORKSPACE_CAD2D,

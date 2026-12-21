@@ -15,23 +15,23 @@ PROJECTS_API = (APP_ROOT / "routes" / "projects_api.py").read_text(encoding="utf
 
 
 class GeocodingFallbackFrontendContractTests(unittest.TestCase):
-    def test_berlin_fallback_has_stable_identity_and_unambiguous_copy(self) -> None:
+    def test_munich_fallback_has_stable_identity_and_unambiguous_copy(self) -> None:
         self.assertIn(
-            'var BERLIN_DEFAULT_FALLBACK_ID = "fallback:berlin-default";',
+            'var MUNICH_DEFAULT_FALLBACK_ID = "fallback:munich-default";',
             PROJECT_FORM,
         )
         self.assertIn(
-            '"Berlin (Standardstandort \\u2013 Mapbox nicht verf\\u00fcgbar)"',
+            '"München (Standardstandort)"',
             PROJECT_FORM,
         )
-        self.assertIn('source === "default_berlin"', PROJECT_FORM)
-        self.assertIn('provider === "default_berlin"', PROJECT_FORM)
-        self.assertIn('provider === "fallback/default_berlin"', PROJECT_FORM)
+        self.assertIn('source === "default_munich"', PROJECT_FORM)
+        self.assertIn('provider === "default_munich"', PROJECT_FORM)
+        self.assertIn('provider === "fallback/default_munich"', PROJECT_FORM)
         self.assertIn("suggestion.is_fallback", PROJECT_FORM)
 
     def test_fallback_selection_keeps_the_backend_contract(self) -> None:
         self.assertIn(
-            "isBerlinFallback\n          ? BERLIN_DEFAULT_FALLBACK_ID",
+            "isMunichFallback\n          ? MUNICH_DEFAULT_FALLBACK_ID",
             PROJECT_FORM,
         )
         self.assertIn(
@@ -39,13 +39,13 @@ class GeocodingFallbackFrontendContractTests(unittest.TestCase):
             PROJECT_FORM,
         )
         self.assertIn(
-            'option.setAttribute("data-geocoder-fallback", isBerlinFallback ? "berlin-default" : "false")',
+            'option.setAttribute("data-geocoder-fallback", isMunichFallback ? "munich-default" : "false")',
             PROJECT_FORM,
         )
 
     def test_fallback_response_is_rendered_instead_of_becoming_an_error(self) -> None:
         self.assertIn(
-            "(!response.ok || payload.ok === false) && !hasUsableBerlinFallback",
+            "(!response.ok || payload.ok === false) && !hasUsableMunichFallback",
             PROJECT_FORM,
         )
         self.assertIn(
@@ -63,7 +63,7 @@ class GeocodingFallbackFrontendContractTests(unittest.TestCase):
             PROJECT_FORM,
         )
         self.assertIn(
-            'containsBerlinFallback ? "warning" : "neutral"',
+            'containsMunichFallback ? "warning" : "neutral"',
             PROJECT_FORM,
         )
         self.assertIn(
@@ -76,7 +76,7 @@ class GeocodingFallbackFrontendContractTests(unittest.TestCase):
             PROJECTS_API,
         )
         self.assertIn(
-            '"provider": "default_berlin" if fallback_used else "mapbox"',
+            '"provider": "default_munich" if fallback_used else "mapbox"',
             PROJECTS_API,
         )
 

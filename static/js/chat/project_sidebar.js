@@ -459,7 +459,7 @@
 
       if (
         shellUrl.searchParams.get("allow_embed") !== "1" ||
-        shellUrl.searchParams.get("client_source") !== "desktop"
+        ["desktop", "mobile"].indexOf(shellUrl.searchParams.get("client_source")) === -1
       ) {
         return href;
       }
@@ -470,7 +470,7 @@
       }
 
       target.searchParams.set("allow_embed", "1");
-      target.searchParams.set("client_source", "desktop");
+      target.searchParams.set("client_source", shellUrl.searchParams.get("client_source"));
       return target.href;
     } catch (error) {
       return trimString(input, "");

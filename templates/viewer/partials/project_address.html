@@ -320,7 +320,7 @@
   <div class="vp-project-grid">
     <div class="vp-project-field vp-project-field--wide">
       <label class="vp-project-label" for="projectAddressText" data-i18n="vectoplan.server.app.viewer.partials.project_address.label.adresse.3e6ed0b8">
-        Adresse <span aria-hidden="true">*</span>
+        Adresse
       </label>
 
       <div class="vp-project-geocoder" data-project-geocoder>
@@ -330,8 +330,7 @@
           type="search"
           name="address_text"
           maxlength="{{ _address_max_len }}"
-          placeholder="z. B. Musterstraße 1, 12345 Berlin, Deutschland"
-          required
+          placeholder="Marienplatz, 80331 München"
           autocomplete="off"
           autocapitalize="words"
           spellcheck="false"
@@ -347,7 +346,7 @@
           {% if _address_read_only or not _address_can_write %}aria-readonly="true"{% endif %}
           {% if _address_disabled_reason %}title="{{ _address_disabled_reason|e }}"{% endif %}
           value="{{ _address_text|e }}"
-         data-i18n-placeholder="server.app.viewer.partials.project_address.input_placeholder.z_b_musterstra_e_1_12345_berlin_deutsc.ac42d934">
+        >
         <input
           id="projectAddressMapboxId"
           type="hidden"
@@ -369,8 +368,7 @@
         <p
           id="projectAddressHelp"
           class="vp-project-help"
-          data-i18n="vectoplan.server.app.viewer.partials.project_address.p.waehle_einen_vorgeschlagenen_standort_aus.1d4bc980"
-        >Wähle einen vorgeschlagenen Standort aus. Beim Speichern prüft der Server die Auswahl und speichert die ermittelten Projektkoordinaten.</p>
+        >Wähle einen vorgeschlagenen Standort aus. Ohne eindeutige Adresse verwenden wir den Marienplatz in München als Standardstandort.</p>
 
         <p
           id="projectAddressGeocoderStatus"

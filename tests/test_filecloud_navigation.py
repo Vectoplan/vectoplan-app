@@ -68,6 +68,89 @@ def test_files_route_uses_public_project_id_and_filecloud_port() -> None:
     assert len(query["vp_access_ticket"][0].split(".")) == 2
 
 
+def test_storage_company_is_the_project_account_not_the_visiting_account():
+    import base64
+    import hashlib
+    import json
+    from types import SimpleNamespace
+
+    context = _project_context()
+    context["current_user"]["account_id"] = "visitor-company"
+    context["current_user"]["account_role"] = "admin"
+    with (
+        patch("routes.viewer._configured_project_context", return_value=(context, None)),
+        patch("routes.viewer._resolve_project_object", return_value=SimpleNamespace(auth_account_id="project-company")),
+    ):
+        response = _app().test_client().get("/ui/project/prj_alpha_12345678/files")
+    ticket = parse_qs(urlsplit(response.headers["Location"]).query)["vp_access_ticket"][0]
+    claims = json.loads(base64.urlsafe_b64decode(ticket.split(".")[0] + "==="))
+    assert claims["storage_company"] == hashlib.sha256(b"project-company").hexdigest()
+    assert claims["account_id"] == "visitor-company"
+    assert claims["account_role"] == "admin"
+
+
+@pytest.mark.parametrize("client_source", ["mobile", "desktop"])
+@pytest.mark.parametrize(("request_origin", "public_url", "expected_origin"), [
+    ("http://127.0.0.1:5103", "http://localhost:5107", "http://127.0.0.1:5107"),
+    ("http://localhost:5103", "http://127.0.0.1:5107", "http://localhost:5107"),
+    ("http://127.0.0.1:5103", "https://files.example.com", "https://files.example.com"),
+    ("https://untrusted.example.com", "http://localhost:5107", "http://localhost:5107"),
+])
+def test_files_embed_keeps_session_host_and_client_context(
+    client_source: str, request_origin: str, public_url: str, expected_origin: str,
+) -> None:
+    app = _app()
+    app.config["VECTOPLAN_FILECLOUD_PUBLIC_URL"] = public_url
+    with patch("routes.viewer._configured_project_context", return_value=(_project_context(), None)):
+        response = app.test_client().get(
+            f"/ui/project/prj_alpha_12345678/files?allow_embed=1&client_source={client_source}",
+            base_url=request_origin,
+        )
+
+    assert response.status_code == 302
+    location = urlsplit(response.headers["Location"])
+    assert f"{location.scheme}://{location.netloc}" == expected_origin
+    assert location.path == "/files"
+    query = parse_qs(location.query)
+    assert query["allow_embed"] == ["1"]
+    assert query["client_source"] == [client_source]
+    assert query["project_id"] == ["prj_alpha_12345678"]
+    assert len(query["vp_access_ticket"][0].split(".")) == 2
+    assert "no-store" in response.headers["Cache-Control"]
+
+
+@pytest.mark.parametrize("query_string", ["client_source=mobile", "allow_embed=1&client_source=unknown"])
+def test_files_route_does_not_invent_embed_context(query_string: str) -> None:
+    app = _app()
+    with patch("routes.viewer._configured_project_context", return_value=(_project_context(), None)):
+        response = app.test_client().get(f"/ui/project/prj_alpha_12345678/files?{query_string}")
+    query = parse_qs(urlsplit(response.headers["Location"]).query)
+    assert "allow_embed" not in query
+    assert "client_source" not in query
+
+
+@pytest.mark.parametrize(("authenticated", "role", "status"), [(False, "owner", 401), (True, "", 403)])
+def test_mobile_files_embed_cannot_bypass_membership_or_replace_access_ticket(
+    authenticated: bool, role: str, status: int,
+) -> None:
+    app = _app()
+    context = _project_context()
+    context["current_user"]["authenticated"] = authenticated
+    context["workspace_access"]["project_role"] = role
+    context["project"]["access"]["role"] = role
+    with (
+        patch("routes.viewer._configured_project_context", return_value=(context, None)),
+        patch("services.filecloud_access_ticket.mint_filecloud_access_ticket") as mint_ticket,
+    ):
+        response = app.test_client().get(
+            "/ui/project/prj_alpha_12345678/files?allow_embed=1&client_source=mobile"
+            "&vp_access_ticket=untrusted&can_view=true&role=owner"
+        )
+    assert response.status_code == status
+    assert "Location" not in response.headers
+    mint_ticket.assert_not_called()
+
+
 def test_calculation_routes_have_project_scoped_shells() -> None:
     app = _app()
     cases = {

@@ -1,0 +1,36 @@
+<header class="studio-bar studio-ui">
+  {% include "cad/commands.html" %}
+  <nav id="vp-actions" aria-label="Fachwerkzeuge" hidden></nav>
+  <button type="button" id="vp-assemblies" hidden title="Bauteilaufbauten · VECTOPLAN Library" aria-label="Bauteilaufbauten" aria-haspopup="dialog">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
+    <span>Aufbauten</span>
+  </button>
+  <nav class="studio-tabs" aria-label="Ansicht">
+    <button type="button" data-studio-view="plan" aria-pressed="true" title="2D-Grundriss">2D</button>
+    <button type="button" data-studio-view="split" aria-pressed="false" title="Geteilt · 2D und 3D" data-icon="twoViews"></button>
+    <button type="button" data-studio-view="model" aria-pressed="false" title="3D-Modell">3D</button>
+  </nav>
+  <button type="button" id="studio-publish" hidden data-icon="save" title="Sichtbare Zeichnung und Modell in Filecloud speichern"></button>
+  <button type="button" id="studio-side-switch" title="Projekt und Eigenschaften" aria-controls="studio-side" aria-expanded="true" data-icon="side"></button>
+</header>
+<aside id="studio-side" class="studio-side studio-ui" aria-label="Projekt und Eigenschaften">
+  <div class="studio-active">
+    <button id="model-status" type="button" aria-live="polite" hidden></button><span data-icon="floors" aria-hidden="true"></span>
+    <select id="studio-active" aria-label="Aktives Geschoss"></select>
+    <button type="button" id="studio-focus" title="Auswahl einpassen" data-icon="focus"></button>
+    <button type="button" id="studio-building" title="Geschosse verwalten" data-icon="flooradd"></button>
+  </div>
+  <section class="studio-tree">
+    <div id="scene-root"><span data-icon="group"></span>Szenensammlung<div id="studio-files"></div><button type="button" id="new-collection" title="Neue Gruppe im aktiven Geschoss" aria-label="Neue Gruppe">+ Gruppe</button></div>
+    <div id="studio-objects"></div>
+  </section>
+  <div id="studio-row-grip" role="separator" aria-label="Höhe der Objektliste" aria-orientation="horizontal"></div>
+  <section class="studio-properties">
+    <span id="studio-scope" class="studio-scope"></span>
+    <div id="studio-fields"></div>
+    <div id="vp-fields" hidden></div>
+  </section>
+</aside>
+
+<nav id="vp-tools" class="studio-ui" aria-label="Fachansicht" hidden></nav>
+<div id="vp-announcement" role="status" hidden></div>

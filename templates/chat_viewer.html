@@ -3,6 +3,7 @@
 {% set base_url_s = request.host_url.rstrip('/') %}
 {% set chat_id_q = chat_id_s|urlencode %}
 {% set vergabe_setup_requested = request.args.get('vergabe_import') in ['setup', 'partial'] and request.args.get('vergabe') %}
+{% set mobile_client = request.args.get('client_source', '')|lower == 'mobile' %}
 
 {# Values passed by routes/ui/projects.py. Defensive fallbacks stay local to vectoplan-app. #}
 {% set workspace_raw = workspace|default({}, true) %}
@@ -120,7 +121,8 @@
 {% set project_tools_enabled = true if project_exists and project_is_configured else false %}
 
 {% set map_workspace_enabled = true if project_tools_enabled and (member_workspace_access or map_published) else false %}
-{% set editor3d_workspace_enabled = true if project_tools_enabled and (member_workspace_access or editor3d_published) else false %}
+{% set demo_without_world = is_demo_mode and project_obj.get('chunk_ready', project_obj.get('chunkReady', false)) not in [true, 'true', '1', 1] %}
+{% set editor3d_workspace_enabled = project_tools_enabled and (member_workspace_access or editor3d_published) and not demo_without_world %}
 {% set cad2d_workspace_enabled = true if project_tools_enabled and (member_workspace_access or cad2d_published) else false %}
 {% set lv_workspace_enabled = true if project_tools_enabled and (member_workspace_access or lv_published) else false %}
 {% set admin_workspace_enabled = true if project_exists and can_manage_project and not is_demo_mode else false %}
@@ -131,6 +133,7 @@
   performs the authoritative project/role check again for every request.
 #}
 {% set files_workspace_enabled = true if member_service_workspace_enabled else false %}
+{% set mail_workspace_enabled = true if member_service_workspace_enabled else false %}
 {% set structural_calculation_workspace_enabled = true if project_tools_enabled and (member_service_workspace_enabled or structural_calculation_published) else false %}
 {% set energy_calculation_workspace_enabled = true if project_tools_enabled and (member_service_workspace_enabled or energy_calculation_published) else false %}
 {% set sound_protection_calculation_workspace_enabled = true if project_tools_enabled and (member_service_workspace_enabled or sound_protection_calculation_published) else false %}
@@ -147,6 +150,8 @@
   {% set default_admin_url = '/ui/project/' ~ project_public_id_q ~ '/admin' %}
   {% set default_lv_url = '/ui/project/' ~ project_public_id_q ~ '/lv' %}
   {% set default_files_url = '/ui/project/' ~ project_public_id_q ~ '/files' %}
+  {% set default_qs_url = '/ui/project/' ~ project_public_id_q ~ '/qs' %}
+  {% set default_mail_url = '/ui/project/' ~ project_public_id_q ~ '/mail' %}
   {% set default_structural_calculation_url = '/ui/project/' ~ project_public_id_q ~ '/structural-calculation' %}
   {% set default_energy_calculation_url = '/ui/project/' ~ project_public_id_q ~ '/energy-calculation' %}
   {% set default_sound_protection_calculation_url = '/ui/project/' ~ project_public_id_q ~ '/sound-protection-calculation' %}
@@ -162,6 +167,8 @@
   {% set default_admin_url = '' %}
   {% set default_lv_url = '' %}
   {% set default_files_url = '' %}
+  {% set default_qs_url = '' %}
+  {% set default_mail_url = '' %}
   {% set default_structural_calculation_url = '' %}
   {% set default_energy_calculation_url = '' %}
   {% set default_sound_protection_calculation_url = '' %}
@@ -190,12 +197,18 @@
 {% set admin_page_path = workspace_paths_obj.get('adminPagePath', project_paths_obj.get('adminPagePath', default_admin_url)) %}
 {% set lv_page_path = workspace_paths_obj.get('lvPagePath', project_paths_obj.get('lvPagePath', default_lv_url)) %}
 {% set files_page_path = workspace_paths_obj.get('filesPagePath', project_paths_obj.get('filesPagePath', default_files_url)) %}
+{% set qs_page_path = workspace_paths_obj.get('qsPagePath', project_paths_obj.get('qsPagePath', default_qs_url)) %}
+{% set mail_page_path = workspace_paths_obj.get('mailPagePath', project_paths_obj.get('mailPagePath', default_mail_url)) %}
 {% set structural_calculation_page_path = workspace_paths_obj.get('structuralCalculationPagePath', project_paths_obj.get('structuralCalculationPagePath', default_structural_calculation_url)) %}
 {% set energy_calculation_page_path = workspace_paths_obj.get('energyCalculationPagePath', project_paths_obj.get('energyCalculationPagePath', default_energy_calculation_url)) %}
 {% set sound_protection_calculation_page_path = workspace_paths_obj.get('soundProtectionCalculationPagePath', project_paths_obj.get('soundProtectionCalculationPagePath', default_sound_protection_calculation_url)) %}
 {% set upload_path = workspace_paths_obj.get('uploadPath', project_paths_obj.get('uploadPath', default_upload_url)) %}
 {% set state_get_path = workspace_paths_obj.get('stateGetPath', project_paths_obj.get('stateGetPath', default_selection_url)) %}
 {% set state_put_path = workspace_paths_obj.get('statePutPath', project_paths_obj.get('statePutPath', default_selection_url)) %}
+{% if is_demo_mode %}
+  {% set state_get_path = '__DISABLED__' %}
+  {% set state_put_path = '__DISABLED__' %}
+{% endif %}
 {% set context_path = workspace_paths_obj.get('contextPath', project_paths_obj.get('contextPath', default_context_url)) %}
 
 {% set resolved_default_mode = default_mode|default(workspace_obj.get('default_mode', 'project'), true) %}
@@ -209,11 +222,11 @@
   {% set resolved_workspace_mode = '3d' %}
 {% endif %}
 
-{% if resolved_default_mode not in ['project', 'map', '3d', '2d', 'lv', 'files', 'structural_calculation', 'energy_calculation', 'sound_protection_calculation'] %}
+{% if resolved_default_mode not in ['project', 'map', '3d', '2d', 'lv', 'qs', 'files', 'mail', 'structural_calculation', 'energy_calculation', 'sound_protection_calculation'] %}
   {% set resolved_default_mode = 'project' %}
 {% endif %}
 
-{% if resolved_workspace_mode not in ['project', 'map', '3d', '2d', 'lv', 'files', 'structural_calculation', 'energy_calculation', 'sound_protection_calculation'] %}
+{% if resolved_workspace_mode not in ['project', 'map', '3d', '2d', 'lv', 'qs', 'files', 'mail', 'structural_calculation', 'energy_calculation', 'sound_protection_calculation'] %}
   {% set resolved_workspace_mode = 'project' %}
 {% endif %}
 
@@ -227,6 +240,10 @@
   {% set resolved_workspace_src = lv_page_path %}
 {% elif resolved_default_mode == 'files' and files_workspace_enabled and files_page_path %}
   {% set resolved_workspace_src = files_page_path %}
+{% elif resolved_default_mode == 'qs' and member_service_workspace_enabled and qs_page_path %}
+  {% set resolved_workspace_src = qs_page_path %}
+{% elif resolved_default_mode == 'mail' and mail_workspace_enabled and mail_page_path %}
+  {% set resolved_workspace_src = mail_page_path %}
 {% elif resolved_default_mode == 'structural_calculation' and structural_calculation_workspace_enabled and structural_calculation_page_path %}
   {% set resolved_workspace_src = structural_calculation_page_path %}
 {% elif resolved_default_mode == 'energy_calculation' and energy_calculation_workspace_enabled and energy_calculation_page_path %}
@@ -283,9 +300,10 @@
     })();
   </script>
 
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/chat.css') }}?v={{ chat_id_s }}-mobile-shell-20260818-1">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/project_sidebar.css') }}?v={{ chat_id_s }}-mobile-shell-20260818-1">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/project_workspace.css') }}?v={{ project_public_id|default('new', true) }}-mobile-shell-20260818-1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/site-boundary.css') }}?v=2">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/chat.css') }}?v={{ chat_id_s }}-rail-light-20261213-1">
+  {% if not mobile_client %}<link rel="stylesheet" href="{{ url_for('static', filename='css/project_sidebar.css') }}?v={{ chat_id_s }}-mobile-shell-20260818-1">{% endif %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/project_workspace.css') }}?v={{ project_public_id|default('new', true) }}-mobile-dashboard-20260913-3">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/notice_stream.css') }}?v={{ project_public_id|default('new', true) }}">
 
   <script>
@@ -322,6 +340,8 @@
         var cad2dPagePath = {{ cad2d_page_path|tojson }};
         var lvPagePath = {{ lv_page_path|tojson }};
         var filesPagePath = {{ files_page_path|tojson }};
+        var qsPagePath = {{ qs_page_path|tojson }};
+        var mailPagePath = {{ mail_page_path|tojson }};
         var structuralCalculationPagePath = {{ structural_calculation_page_path|tojson }};
         var energyCalculationPagePath = {{ energy_calculation_page_path|tojson }};
         var soundProtectionCalculationPagePath = {{ sound_protection_calculation_page_path|tojson }};
@@ -389,6 +409,8 @@
             adminPagePath: adminPagePath,
             lvPagePath: lvPagePath,
             filesPagePath: filesPagePath,
+            qsPagePath: qsPagePath,
+            mailPagePath: mailPagePath,
             structuralCalculationPagePath: structuralCalculationPagePath,
             energyCalculationPagePath: energyCalculationPagePath,
             soundProtectionCalculationPagePath: soundProtectionCalculationPagePath,
@@ -507,7 +529,9 @@
           currentUser: currentUser,
           authenticated: {{ is_authenticated|tojson }},
           demoMode: demoMode,
+          demoWithoutWorld: {{ demo_without_world|tojson }},
           persistent: persistent,
+          planningMember: {{ member_service_workspace_enabled|tojson }},
           accessMode: accessMode,
           publicViewer: publicViewer,
           readOnly: readOnly,
@@ -533,6 +557,8 @@
           canManageProject: {{ can_manage_project|tojson }},
 
           defaultMode: {{ resolved_default_mode|tojson }},
+          mobileDeviceParents: {{ config.get('VECTOPLAN_ALLOWED_FRAME_PARENTS_LIST', [])|tojson }},
+          mobileDeviceChildren: {{ config.get('VECTOPLAN_APP_ALLOWED_FRAME_SRC_LIST', [])|tojson }},
           workspaceMode: {{ resolved_workspace_mode|tojson }},
           vergabePublicUrl: {{ config.get('VECTOPLAN_VERGABE_PUBLIC_URL', 'http://localhost:5203/vergabe')|tojson }},
           initialWorkspaceUrl: initialWorkspaceUrl,
@@ -568,6 +594,8 @@
           adminPagePath: adminPagePath,
           lvPagePath: lvPagePath,
           filesPagePath: filesPagePath,
+          qsPagePath: qsPagePath,
+          mailPagePath: mailPagePath,
           structuralCalculationPagePath: structuralCalculationPagePath,
           energyCalculationPagePath: energyCalculationPagePath,
           soundProtectionCalculationPagePath: soundProtectionCalculationPagePath,
@@ -646,6 +674,24 @@
               configuredRequired: true,
               path: filesPagePath,
               title: "Dateien"
+            },
+            qs: {
+              key: "qs",
+              mode: "qs",
+              aliases: ["qs"],
+              enabled: {{ member_service_workspace_enabled|tojson }},
+              configuredRequired: true,
+              path: qsPagePath,
+              title: "Qualitätssicherung"
+            },
+            mail: {
+              key: "mail",
+              mode: "mail",
+              aliases: ["mail"],
+              enabled: {{ mail_workspace_enabled|tojson }},
+              configuredRequired: true,
+              path: mailPagePath,
+              title: "Projektpostfach"
             },
             structural_calculation: {
               key: "structural_calculation",
@@ -730,9 +776,10 @@
       }
     })();
   </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='planning/loading.css') }}?v=20261217-1">
 </head>
 
-<body>
+<body data-client-source="{{ request.args.get('client_source', '')|lower }}">
   <noscript data-i18n="vectoplan.server.app.chat_viewer.noscript.javascript_ist_erforderlich.a5660981">JavaScript ist erforderlich.</noscript>
 
   <main class="app-wrap vp-project-shell vp-chat-viewer-with-project-sidebar{% if notice_stream_enabled %} vp-project-shell--has-notice{% endif %}"
@@ -767,6 +814,8 @@
         data-cad2d-page-path="{{ cad2d_page_path }}"
         data-lv-page-path="{{ lv_page_path }}"
         data-files-page-path="{{ files_page_path }}"
+        data-qs-page-path="{{ qs_page_path }}"
+        data-mail-page-path="{{ mail_page_path }}"
         data-structural-calculation-page-path="{{ structural_calculation_page_path }}"
         data-energy-calculation-page-path="{{ energy_calculation_page_path }}"
         data-sound-protection-calculation-page-path="{{ sound_protection_calculation_page_path }}"
@@ -786,9 +835,15 @@
       </div>
     {% endif %}
 
-    {% include "partials/project_sidebar.html" ignore missing %}
+    {% if not mobile_client %}{% include "partials/project_sidebar.html" ignore missing %}{% endif %}
 
     <aside class="viewer-panel" id="viewer-panel" aria-label="Arbeitsbereich" data-i18n-aria-label="server.app.chat_viewer.aside_aria-label.arbeitsbereich.4474eacf">
+      {% if mobile_client %}
+      <a class="vp-mobile-home" href="/?allow_embed=1&amp;client_source=mobile"
+         aria-label="Zur Startseite" title="Zur Startseite">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3Z"/><path d="M9 20v-8h6v8"/></svg>
+      </a>
+      {% endif %}
       <nav class="workspace-rail" aria-label="Projektfunktionen" data-i18n-aria-label="server.app.chat_viewer.nav_aria-label.projektfunktionen.ad58b5c8">
         <div role="group" aria-label="Arbeitsbereich wechseln" class="mode-group" data-i18n-aria-label="server.app.chat_viewer.div_aria-label.arbeitsbereich_wechseln.e0c6513d">
           <button id="modeProjectBtn"
@@ -800,8 +855,8 @@
                   data-workspace-mode-button="project"
                   data-workspace-key="project"
                   data-workspace-path="{{ resolved_project_url }}" data-i18n-aria-label="server.app.chat_viewer.button_aria-label.einstellungen.5df89fdb" data-i18n-title="server.app.chat_viewer.button_title.einstellungen.4e2437db">
-            <span class="workspace-rail__icon workspace-rail__icon--settings" aria-hidden="true">&#9881;</span>
-            <span class="workspace-rail__label" data-i18n="vectoplan.server.app.chat_viewer.span.einstellungen.131acfd0">Einstellungen</span>
+            <svg class="vp-rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4l.6 2.4 2 .9 2.2-1.2 2 3.5-1.8 1.8v3.2l1.8 1.8-2 3.5-2.2-1.2-2 .9L14 21h-4l-.6-2.4-2-.9-2.2 1.2-2-3.5L5 13.6v-3.2L3.2 8.6l2-3.5 2.2 1.2 2-.9ZM15.2 12a3.2 3.2 0 1 1-6.4 0 3.2 3.2 0 1 1 6.4 0"/></svg>
+            <span class="workspace-rail__label" aria-hidden="true">Projekt</span>
           </button>
 
           <button id="modeMapBtn"
@@ -815,23 +870,25 @@
                   data-workspace-path="{{ map_page_path }}"
                   data-requires-configured-project="true"
                   {% if not map_workspace_enabled %}disabled aria-disabled="true"{% endif %} data-i18n-aria-label="server.app.chat_viewer.button_aria-label.map.521c0827" data-i18n-title="server.app.chat_viewer.button_title.map.779490ae">
-            <span class="workspace-rail__icon workspace-rail__icon--map" aria-hidden="true"></span>
-            <span class="workspace-rail__label" data-i18n="vectoplan.server.app.chat_viewer.span.map.fbad673a">Map</span>
+            <svg class="vp-rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m2.5 5.5 6-2.5 7 2.5 6-2.5v15.5l-6 2.5-7-2.5-6 2.5Zm6-2.5v15.5m7-13V21"/></svg>
+            <span class="workspace-rail__label" aria-hidden="true">Karte</span>
           </button>
+
+          <span id="siteBoundaryConfig" hidden data-map-renderer-url="{{ config.get('OPENLAYER_PUBLIC_URL', '').rstrip('/') }}/map/terrain"></span>
 
           <button id="mode3dBtn"
                   class="btn workspace-rail__button"
                   type="button"
                   aria-label="3D"
                   aria-pressed="{{ 'true' if resolved_default_mode == '3d' else 'false' }}"
-                  title="3D"
+                  title="{{ 'Für 3D bitte anmelden und ein gespeichertes Projekt öffnen.' if demo_without_world else '3D' }}"
                   data-workspace-mode-button="3d"
                   data-workspace-key="editor3d"
                   data-workspace-path="{{ initial_editor_path }}"
                   data-requires-configured-project="true"
-                  {% if not editor3d_workspace_enabled %}disabled aria-disabled="true"{% endif %} data-i18n-aria-label="server.app.chat_viewer.button_aria-label.3d.6ddb29e0" data-i18n-title="server.app.chat_viewer.button_title.3d.c43d7542">
-            <span class="workspace-rail__icon workspace-rail__icon--text" aria-hidden="true" data-i18n="vectoplan.server.app.chat_viewer.span.3d.ba8a9c4a">3D</span>
-            <span class="workspace-rail__label" data-i18n="vectoplan.server.app.chat_viewer.span.3d.23660e41">3D</span>
+                  {% if not editor3d_workspace_enabled %}disabled aria-disabled="true"{% endif %} data-i18n-aria-label="server.app.chat_viewer.button_aria-label.3d.6ddb29e0" {% if not demo_without_world %}data-i18n-title="server.app.chat_viewer.button_title.3d.c43d7542"{% endif %}>
+            <svg class="vp-rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7Zm-9 5 9 5 9-5m-9 5v10"/></svg>
+            <span class="workspace-rail__label" aria-hidden="true">3D</span>
           </button>
 
           <button id="mode2dBtn"
@@ -845,8 +902,8 @@
                   data-workspace-path="{{ cad2d_page_path }}"
                   data-requires-configured-project="true"
                   {% if not cad2d_workspace_enabled %}disabled aria-disabled="true"{% endif %} data-i18n-aria-label="server.app.chat_viewer.button_aria-label.2d.1d579d71" data-i18n-title="server.app.chat_viewer.button_title.2d.7e7f2b43">
-            <span class="workspace-rail__icon workspace-rail__icon--text" aria-hidden="true">CAD</span>
-            <span class="workspace-rail__label">CAD</span>
+            <svg class="vp-rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18Zm4 10v4h4ZM12 7l5-5 4 4-5 5m-2-6 1.5 1.5"/></svg>
+            <span class="workspace-rail__label" aria-hidden="true">CAD</span>
           </button>
 
           <button id="modeLvBtn"
@@ -860,9 +917,20 @@
                   data-workspace-path="{{ lv_page_path }}"
                   data-requires-configured-project="true"
                   {% if not lv_workspace_enabled %}disabled aria-disabled="true"{% endif %} data-i18n-aria-label="server.app.chat_viewer.button_aria-label.leistungsverzeichnis.d90ef589" data-i18n-title="server.app.chat_viewer.button_title.leistungsverzeichnis.687140c5">
-            <span class="workspace-rail__icon workspace-rail__icon--list" aria-hidden="true"></span>
-            <span class="workspace-rail__label" data-i18n="vectoplan.server.app.chat_viewer.span.lv.ae7ccbf1">LV</span>
+            <svg class="vp-rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v16H4V5h3m1-2h8v4H8ZM8 11l1 1 2-2m3 1h3m-9 5 1 1 2-2m3 1h3"/></svg>
+            <span class="workspace-rail__label" aria-hidden="true">LV</span>
           </button>
+
+          {% if member_service_workspace_enabled %}
+          <button id="modeQsBtn" class="btn workspace-rail__button" type="button"
+                  title="Qualitätssicherung" aria-label="Materialbedarf und Freigaben"
+                  aria-pressed="{{ 'true' if resolved_default_mode == 'qs' else 'false' }}"
+                  data-workspace-mode-button="qs" data-workspace-key="qs"
+                  data-workspace-path="{{ qs_page_path }}" data-requires-configured-project="true">
+            <svg class="vp-rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H4v16h16V5h-4M8 3h8v4H8ZM8 14l3 3 6-7"/></svg>
+            <span class="workspace-rail__label" aria-hidden="true">QS</span>
+          </button>
+          {% endif %}
 
           <button id="modeFilesBtn"
                   class="btn workspace-rail__button"
@@ -875,8 +943,23 @@
                   data-workspace-path="{{ files_page_path }}"
                   data-requires-configured-project="true"
                   {% if not files_workspace_enabled %}disabled aria-disabled="true"{% endif %} data-i18n-aria-label="server.app.chat_viewer.button_aria-label.dateien.7e0f6563" data-i18n-title="server.app.chat_viewer.button_title.dateien.cd8221e7">
-            <span class="workspace-rail__icon workspace-rail__icon--files" aria-hidden="true"></span>
-            <span class="workspace-rail__label" data-i18n="vectoplan.server.app.chat_viewer.span.dateien.660ec149">Dateien</span>
+            <svg class="vp-rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 19V5a1 1 0 0 1 1-1H10l2.5 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1Zm0-9h19"/></svg>
+            <span class="workspace-rail__label" aria-hidden="true">Dateien</span>
+          </button>
+
+          <button id="modeMailBtn"
+                  class="btn workspace-rail__button"
+                  type="button"
+                  aria-label="Projektpostfach"
+                  aria-pressed="{{ 'true' if resolved_default_mode == 'mail' else 'false' }}"
+                  title="Projektpostfach"
+                  data-workspace-mode-button="mail"
+                  data-workspace-key="mail"
+                  data-workspace-path="{{ mail_page_path }}"
+                  data-requires-configured-project="true"
+                  {% if not mail_workspace_enabled %}disabled aria-disabled="true"{% endif %}>
+            <svg class="vp-rail-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4.5" width="20" height="15" rx="2.5"/><path d="m3 6 9 7 9-7M3 18l6-7m12 7-6-7"/></svg>
+            <span class="workspace-rail__label" aria-hidden="true">Mail</span>
           </button>
 
           <button id="modeStructuralCalculationBtn"
@@ -890,8 +973,8 @@
                   data-workspace-path="{{ structural_calculation_page_path }}"
                   data-requires-configured-project="true"
                   {% if not structural_calculation_workspace_enabled %}disabled aria-disabled="true"{% endif %} data-i18n-aria-label="server.app.chat_viewer.button_aria-label.tragwerksberechnung.9cf9a5af" data-i18n-title="server.app.chat_viewer.button_title.tragwerksberechnung.cc237646">
-            <span class="workspace-rail__icon workspace-rail__icon--calculation" aria-hidden="true">&Sigma;</span>
-            <span class="workspace-rail__label" data-i18n="vectoplan.server.app.chat_viewer.span.tragwerksberechnung.3c29d960">Tragwerksberechnung</span>
+            <svg class="vp-rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M5 12l-3 6h6Zm14 0-3 6h6ZM12 2v7m-3-3 3 3 3-3M2 21h6m8 0h6"/></svg>
+            <span class="workspace-rail__label" aria-hidden="true">Statik</span>
           </button>
 
           <button id="modeEnergyCalculationBtn"
@@ -905,8 +988,8 @@
                   data-workspace-path="{{ energy_calculation_page_path }}"
                   data-requires-configured-project="true"
                   {% if not energy_calculation_workspace_enabled %}disabled aria-disabled="true"{% endif %} data-i18n-aria-label="server.app.chat_viewer.button_aria-label.energieberechnung.6d3cc87b" data-i18n-title="server.app.chat_viewer.button_title.energieberechnung.6884afa3">
-            <span class="workspace-rail__icon workspace-rail__icon--calculation" aria-hidden="true">&#9889;</span>
-            <span class="workspace-rail__label" data-i18n="vectoplan.server.app.chat_viewer.span.energieberechnung.a3f5da07">Energieberechnung</span>
+            <svg class="vp-rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2 4.5 14H11l-1 8 9.5-12H13Z"/></svg>
+            <span class="workspace-rail__label" aria-hidden="true">Energie</span>
           </button>
 
           <button id="modeSoundProtectionCalculationBtn"
@@ -920,17 +1003,16 @@
                   data-workspace-path="{{ sound_protection_calculation_page_path }}"
                   data-requires-configured-project="true"
                   {% if not sound_protection_calculation_workspace_enabled %}disabled aria-disabled="true"{% endif %} data-i18n-aria-label="server.app.chat_viewer.button_aria-label.schallschutzberechnung.1901320f" data-i18n-title="server.app.chat_viewer.button_title.schallschutzberechnung.2790cce6">
-            <span class="workspace-rail__icon workspace-rail__icon--sound" aria-hidden="true"></span>
-            <span class="workspace-rail__label" data-i18n="vectoplan.server.app.chat_viewer.span.schallschutzberechnung.74b414ab">Schallschutzberechnung</span>
+            <svg class="vp-rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg>
+            <span class="workspace-rail__label" aria-hidden="true">Schall</span>
           </button>
         </div>
-
       </nav>
 
       <iframe id="viewer-frame"
               class="viewer-iframe is-workspace-active"
               title="VECTOPLAN Workspace"
-              src="{{ 'about:blank' if vergabe_setup_requested else (resolved_project_url if resolved_default_mode == '3d' else resolved_workspace_src) }}"
+              src="{{ 'about:blank' if vergabe_setup_requested or (member_service_workspace_enabled and resolved_default_mode in ['2d', 'structural_calculation', 'energy_calculation', 'sound_protection_calculation']) else (resolved_project_url if resolved_default_mode == '3d' else resolved_workspace_src) }}"
               data-workspace-frame="standard"
               aria-hidden="false"
               referrerpolicy="no-referrer"
@@ -942,21 +1024,26 @@
               title="VECTOPLAN Editor"
               src="{{ initial_editor_path if editor3d_workspace_enabled and initial_editor_path and not vergabe_setup_requested else 'about:blank' }}"
               data-workspace-frame="editor3d"
-              data-preloaded="true"
+              data-preloaded="{{ 'true' if editor3d_workspace_enabled and initial_editor_path and not vergabe_setup_requested else 'false' }}"
               aria-hidden="true"
               referrerpolicy="no-referrer"
               allow="fullscreen; pointer-lock; clipboard-read; clipboard-write"
               fetchpriority="high"
               loading="eager"></iframe>
 
+      {% with loading_hidden=true %}{% include "planning_loading.html" %}{% endwith %}
       <div class="overlay" aria-hidden="true"></div>
     </aside>
   </main>
 
+  {% if not mobile_client %}
   <script src="{{ url_for('static', filename='js/chat/project_sidebar_data.js') }}?v={{ chat_id_s }}"></script>
   <script src="{{ url_for('static', filename='js/chat/project_sidebar_resize.js') }}?v={{ chat_id_s }}"></script>
-  <script src="{{ url_for('static', filename='js/chat/project_sidebar.js') }}?v={{ chat_id_s }}-force-public-sidebar-20260731"></script>
+  <script src="{{ url_for('static', filename='js/chat/project_sidebar.js') }}?v={{ chat_id_s }}-mobile-dashboard-20260913-1"></script>
+  {% endif %}
   <script src="{{ url_for('static', filename='js/chat/icon_tooltips.js') }}?v={{ chat_id_s }}-icon-tooltips-20260730"></script>
-  <script type="module" src="{{ url_for('static', filename='js/chat/main.js') }}?v={{ chat_id_s }}-facade-grid-20260912-1"></script>
+  <script defer src="{{ url_for('static', filename='js/chat/project_clock.js') }}?v=20261217-2"></script>
+  <script defer src="{{ url_for('static', filename='js/chat/planning-bridge.js') }}?v=16"></script>
+  <script type="module" src="{{ url_for('static', filename='js/chat/main.js') }}?v={{ chat_id_s }}-planning-20261217-2"></script>
 </body>
 </html>

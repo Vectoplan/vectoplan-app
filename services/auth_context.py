@@ -517,7 +517,7 @@ def _auth_cache_key(minimal: bool, incoming_headers: Optional[Mapping[str, Any]]
     mode = "minimal" if minimal else "full"
 
     if incoming_headers:
-        cookie = _safe_str(incoming_headers.get("Cookie") or incoming_headers.get("cookie"))
+        cookie = _safe_str(incoming_headers.get("Cookie") or incoming_headers.get("cookie"), max_len=0)
         authorization = _safe_str(incoming_headers.get("Authorization") or incoming_headers.get("authorization"))
         user_agent = _safe_str(incoming_headers.get("User-Agent") or incoming_headers.get("user-agent"))
         fingerprint = str(abs(hash((cookie, authorization, user_agent))))

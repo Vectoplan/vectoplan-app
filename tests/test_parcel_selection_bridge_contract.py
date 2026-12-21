@@ -34,7 +34,8 @@ def test_editor_parcel_change_gets_monotonic_revision_before_map_sync() -> None:
 def test_persistence_is_ordered_and_late_hydration_cannot_overwrite_edits() -> None:
     assert "selectionPersistQueue = selectionPersistQueue" in MAIN_JS
     assert "coordinatePersistQueue = coordinatePersistQueue" in MAIN_JS
-    assert "const selectionSnapshot = JSON.parse(JSON.stringify(currentSelection))" in MAIN_JS
+    assert "const persistSelection = (value = currentSelection)" in MAIN_JS
+    assert "const selectionSnapshot = JSON.parse(JSON.stringify(value))" in MAIN_JS
     assert "const hydrationMutationSerial = localMutationSerial" in MAIN_JS
     assert "if (localMutationSerial === hydrationMutationSerial)" in MAIN_JS
 

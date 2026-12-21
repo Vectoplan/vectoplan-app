@@ -38,7 +38,9 @@ class ProjectCreationFastPathTests(unittest.TestCase):
         )
 
         self.assertIn("Projekt-Cockpit", html)
-        self.assertIn("--vp-meter-value: 0%", html)
+        self.assertIn("Rest —", html)
+        self.assertIn("Noch nicht geplant", html)
+        self.assertNotIn("Projektfortschritt", html)
         self.assertNotIn("None%", html)
 
     def test_api_create_defers_external_services_but_keeps_retryable_state(self) -> None:

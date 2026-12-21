@@ -1,0 +1,17 @@
+{
+  "targets": {
+    "stammdaten": {
+      "label": "Projektstammdaten",
+      "path": "01_Auftrag"
+    }
+  },
+  "documents": {
+    "project": {
+      "system": "stammdaten",
+      "label": "Projektstammdaten",
+      "extensions": [
+        ".json"
+      ]
+    }
+  }
+}

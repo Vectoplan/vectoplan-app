@@ -17,11 +17,11 @@ DEFAULT_ENDPOINT = "https://api.mapbox.com/search/geocode/v6/forward"
 DEFAULT_TIMEOUT_SECONDS = 4.0
 MAX_QUERY_LENGTH = 256
 MAX_RESULT_LIMIT = 6
-DEFAULT_BERLIN_ID = "fallback:berlin-default"
-DEFAULT_BERLIN_PROVIDER = "fallback/default_berlin"
-DEFAULT_BERLIN_LONGITUDE = 13.4050
-DEFAULT_BERLIN_LATITUDE = 52.5200
-DEFAULT_BERLIN_LABEL = "Berlin, Deutschland (Standardstandort)"
+DEFAULT_MUNICH_ID = "fallback:munich-default"
+DEFAULT_MUNICH_PROVIDER = "fallback/default_munich"
+DEFAULT_MUNICH_LONGITUDE = 11.576124
+DEFAULT_MUNICH_LATITUDE = 48.137154
+DEFAULT_MUNICH_LABEL = "Marienplatz, 80331 München (Standardstandort)"
 TOKEN_ENV_NAMES = (
     "VECTOPLAN_APP_MAPBOX_ACCESS_TOKEN",
     "VECTOPLAN_APP_MAPBOX_TOKEN",
@@ -113,7 +113,7 @@ def geocoding_status() -> Dict[str, Any]:
         "provider": "mapbox",
         "api": "geocoding-v6",
         "fallback_available": fallback_enabled,
-        "fallback_provider": DEFAULT_BERLIN_PROVIDER,
+        "fallback_provider": DEFAULT_MUNICH_PROVIDER,
         "permanent_storage": _bool_env(
             "VECTOPLAN_APP_MAPBOX_PERMANENT_GEOCODING",
             True,
@@ -121,7 +121,7 @@ def geocoding_status() -> Dict[str, Any]:
     }
 
 
-def _default_berlin_result(reason: str) -> Dict[str, Any]:
+def default_munich_result(reason: str) -> Dict[str, Any]:
     """Return the stable, explicitly marked fallback used without Mapbox.
 
     The stable identifier is also accepted as a resolve query. This avoids a
@@ -129,18 +129,18 @@ def _default_berlin_result(reason: str) -> Dict[str, Any]:
     """
     longitude = _float(os.getenv("VECTOPLAN_APP_GEOCODING_FALLBACK_LONGITUDE"))
     if longitude is None or not -180.0 <= longitude <= 180.0:
-        longitude = DEFAULT_BERLIN_LONGITUDE
+        longitude = DEFAULT_MUNICH_LONGITUDE
     latitude = _float(os.getenv("VECTOPLAN_APP_GEOCODING_FALLBACK_LATITUDE"))
     if latitude is None or not -90.0 <= latitude <= 90.0:
-        latitude = DEFAULT_BERLIN_LATITUDE
+        latitude = DEFAULT_MUNICH_LATITUDE
     label = _text(
         os.getenv("VECTOPLAN_APP_GEOCODING_FALLBACK_LABEL"),
-        DEFAULT_BERLIN_LABEL,
+        DEFAULT_MUNICH_LABEL,
         MAX_QUERY_LENGTH,
-    ) or DEFAULT_BERLIN_LABEL
+    ) or DEFAULT_MUNICH_LABEL
     return {
-        "id": DEFAULT_BERLIN_ID,
-        "mapbox_id": DEFAULT_BERLIN_ID,
+        "id": DEFAULT_MUNICH_ID,
+        "mapbox_id": DEFAULT_MUNICH_ID,
         "label": label,
         "address_text": label,
         "feature_type": "fallback",
@@ -150,23 +150,23 @@ def _default_berlin_result(reason: str) -> Dict[str, Any]:
         "y": latitude,
         "coordinate_srid": "EPSG:4326",
         "source_crs_id": "EPSG:4326",
-        "street": "",
+        "street": "Marienplatz",
         "house_number": "",
-        "postal_code": "",
-        "city": "Berlin",
-        "region": "Berlin",
+        "postal_code": "80331",
+        "city": "München",
+        "region": "Bayern",
         "country": "Deutschland",
         "quality": "fallback",
         "status": "resolved",
-        "source": "default_berlin",
-        "provider": DEFAULT_BERLIN_PROVIDER,
+        "source": "default_munich",
+        "provider": DEFAULT_MUNICH_PROVIDER,
         "is_fallback": True,
         "fallback_reason": _text(reason, "mapbox_unavailable", 80),
     }
 
 
-def _is_default_berlin_reference(query: str) -> bool:
-    return _text(query, "", MAX_QUERY_LENGTH).lower() == DEFAULT_BERLIN_ID
+def _is_default_munich_reference(query: str) -> bool:
+    return _text(query, "", MAX_QUERY_LENGTH).lower() == DEFAULT_MUNICH_ID
 
 
 def _fallback_or_raise(
@@ -177,7 +177,7 @@ def _fallback_or_raise(
     retryable: bool = False,
 ) -> List[Dict[str, Any]]:
     if _bool_env("VECTOPLAN_APP_GEOCODING_FALLBACK_ENABLED", True):
-        return [_default_berlin_result(reason)]
+        return [default_munich_result(reason)]
     raise GeocodingError(
         reason,
         message,
@@ -321,14 +321,14 @@ def search_addresses(
             status_code=422,
         )
 
-    if _is_default_berlin_reference(text_query):
+    if _is_default_munich_reference(text_query):
         if not _bool_env("VECTOPLAN_APP_GEOCODING_FALLBACK_ENABLED", True):
             raise GeocodingError(
                 "geocoding_fallback_disabled",
                 "Der Standardstandort ist nicht aktiviert.",
                 status_code=422,
             )
-        return [_default_berlin_result("selected_fallback")]
+        return [default_munich_result("selected_fallback")]
 
     status = geocoding_status()
     token = _configured_token()
@@ -496,11 +496,11 @@ def geocode_address(
 
 
 __all__ = [
-    "DEFAULT_BERLIN_ID",
-    "DEFAULT_BERLIN_LABEL",
-    "DEFAULT_BERLIN_LATITUDE",
-    "DEFAULT_BERLIN_LONGITUDE",
-    "DEFAULT_BERLIN_PROVIDER",
+    "DEFAULT_MUNICH_ID",
+    "DEFAULT_MUNICH_LABEL",
+    "DEFAULT_MUNICH_LATITUDE",
+    "DEFAULT_MUNICH_LONGITUDE",
+    "DEFAULT_MUNICH_PROVIDER",
     "GeocodingError",
     "geocode_address",
     "geocoding_status",

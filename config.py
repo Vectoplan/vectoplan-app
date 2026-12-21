@@ -1440,6 +1440,9 @@ class Config:
     # project_service.py will call services/chunk_client.py after the app Project
     # has a stable public id. The app DB remains the app truth. The chunk DB
     # remains the chunk-world truth.
+    VECTOPLAN_APP_WAIT_FOR_WORKSPACE = _as_bool(
+        _env_first(("VECTOPLAN_APP_WAIT_FOR_WORKSPACE",), None), False
+    )
     VECTOPLAN_CHUNK_PROVISION_ON_PROJECT_CREATE = _as_bool(
         _env_first(
             (
@@ -2157,6 +2160,11 @@ class Config:
             "http://geoserver-orchestrator:8010",
         ),
         "http://geoserver-orchestrator:8010",
+    )
+
+    REALITY_PREVIEW_GEOSERVER_SERVICE_TOKEN = _env_str(
+        "REALITY_PREVIEW_GEOSERVER_SERVICE_TOKEN",
+        _env_str("VECTOPLAN_PRODUCTION_PUBLICATION_SERVICE_TOKEN", ""),
     )
 
     GEOSERVER_PUBLIC_BASE_URL = _norm_url(

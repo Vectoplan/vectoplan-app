@@ -27,20 +27,20 @@ def _token_environment(**values: str) -> dict[str, str]:
 
 
 class GeocodingClientTests(unittest.TestCase):
-    def assert_default_berlin(
+    def assert_default_munich(
         self,
         item: dict[str, object],
         *,
         reason: str,
     ) -> None:
-        self.assertEqual(item["id"], "fallback:berlin-default")
-        self.assertEqual(item["mapbox_id"], "fallback:berlin-default")
-        self.assertEqual(item["provider"], "fallback/default_berlin")
-        self.assertEqual(item["source"], "default_berlin")
+        self.assertEqual(item["id"], "fallback:munich-default")
+        self.assertEqual(item["mapbox_id"], "fallback:munich-default")
+        self.assertEqual(item["provider"], "fallback/default_munich")
+        self.assertEqual(item["source"], "default_munich")
         self.assertIs(item["is_fallback"], True)
         self.assertEqual(item["fallback_reason"], reason)
-        self.assertEqual(item["longitude"], 13.4050)
-        self.assertEqual(item["latitude"], 52.5200)
+        self.assertEqual(item["longitude"], 11.576124)
+        self.assertEqual(item["latitude"], 48.137154)
         self.assertEqual(item["coordinate_srid"], "EPSG:4326")
 
     def test_mapbox_token_aliases_are_supported(self) -> None:
@@ -89,7 +89,7 @@ class GeocodingClientTests(unittest.TestCase):
         self.assertTrue(status["configured"])
         self.assertNotIn("token", status)
 
-    def test_missing_token_returns_default_berlin(self) -> None:
+    def test_missing_token_returns_default_munich(self) -> None:
         environment = _token_environment(
             VECTOPLAN_APP_MAPBOX_GEOCODING_ENABLED="true",
         )
@@ -102,9 +102,9 @@ class GeocodingClientTests(unittest.TestCase):
 
         get.assert_not_called()
         self.assertEqual(len(result), 1)
-        self.assert_default_berlin(result[0], reason="mapbox_token_missing")
+        self.assert_default_munich(result[0], reason="mapbox_token_missing")
 
-    def test_disabled_mapbox_returns_default_berlin(self) -> None:
+    def test_disabled_mapbox_returns_default_munich(self) -> None:
         environment = _token_environment(
             MAPBOX_ACCESS_TOKEN="pk.configured-token",
             VECTOPLAN_APP_MAPBOX_GEOCODING_ENABLED="false",
@@ -117,7 +117,7 @@ class GeocodingClientTests(unittest.TestCase):
             result = geocoding_client.search_addresses("Berlin")
 
         get.assert_not_called()
-        self.assert_default_berlin(result[0], reason="geocoding_disabled")
+        self.assert_default_munich(result[0], reason="geocoding_disabled")
 
     def test_fallback_can_be_disabled(self) -> None:
         environment = _token_environment(
@@ -149,7 +149,7 @@ class GeocodingClientTests(unittest.TestCase):
         self.assertEqual(result["label"], "Berlin Testzentrum")
         self.assertEqual(result["address_text"], "Berlin Testzentrum")
 
-    def test_rejected_token_returns_default_berlin(self) -> None:
+    def test_rejected_token_returns_default_munich(self) -> None:
         environment = _token_environment(
             MAPBOX_ACCESS_TOKEN="pk.rejected-token",
         )
@@ -166,9 +166,9 @@ class GeocodingClientTests(unittest.TestCase):
             ):
                 result = geocoding_client.search_addresses("Berlin")
 
-            self.assert_default_berlin(result[0], reason="mapbox_token_rejected")
+            self.assert_default_munich(result[0], reason="mapbox_token_rejected")
 
-    def test_transient_mapbox_failures_return_default_berlin(self) -> None:
+    def test_transient_mapbox_failures_return_default_munich(self) -> None:
         environment = _token_environment(
             MAPBOX_ACCESS_TOKEN="pk.configured-token",
         )
@@ -192,9 +192,9 @@ class GeocodingClientTests(unittest.TestCase):
             ):
                 result = geocoding_client.search_addresses("Berlin")
 
-            self.assert_default_berlin(result[0], reason=reason)
+            self.assert_default_munich(result[0], reason=reason)
 
-    def test_rate_limit_and_upstream_errors_return_default_berlin(self) -> None:
+    def test_rate_limit_and_upstream_errors_return_default_munich(self) -> None:
         environment = _token_environment(
             MAPBOX_ACCESS_TOKEN="pk.configured-token",
         )
@@ -215,9 +215,9 @@ class GeocodingClientTests(unittest.TestCase):
             ):
                 result = geocoding_client.search_addresses("Berlin")
 
-            self.assert_default_berlin(result[0], reason=reason)
+            self.assert_default_munich(result[0], reason=reason)
 
-    def test_invalid_mapbox_response_returns_default_berlin(self) -> None:
+    def test_invalid_mapbox_response_returns_default_munich(self) -> None:
         environment = _token_environment(
             MAPBOX_ACCESS_TOKEN="pk.configured-token",
         )
@@ -238,7 +238,7 @@ class GeocodingClientTests(unittest.TestCase):
             ):
                 result = geocoding_client.search_addresses("Berlin")
 
-            self.assert_default_berlin(result[0], reason="mapbox_response_invalid")
+            self.assert_default_munich(result[0], reason="mapbox_response_invalid")
 
     def test_fallback_id_resolves_without_mapbox_for_project_save(self) -> None:
         environment = _token_environment(MAPBOX_ACCESS_TOKEN="pk.valid-again")
@@ -248,19 +248,19 @@ class GeocodingClientTests(unittest.TestCase):
             patch.object(geocoding_client.requests, "get") as get,
         ):
             response = geocoding_client.geocode_address(
-                address="fallback:berlin-default",
+                address="fallback:munich-default",
                 permanent=True,
             )
 
         get.assert_not_called()
         self.assertTrue(response["ok"])
-        self.assertEqual(response["provider"], "fallback/default_berlin")
-        self.assert_default_berlin(
+        self.assertEqual(response["provider"], "fallback/default_munich")
+        self.assert_default_munich(
             response["result"],
             reason="selected_fallback",
         )
 
-    def test_address_resolve_uses_default_berlin_when_mapbox_is_unavailable(self) -> None:
+    def test_address_resolve_uses_default_munich_when_mapbox_is_unavailable(self) -> None:
         environment = _token_environment()
 
         with (
@@ -274,8 +274,8 @@ class GeocodingClientTests(unittest.TestCase):
 
         get.assert_not_called()
         self.assertTrue(response["ok"])
-        self.assertEqual(response["provider"], "fallback/default_berlin")
-        self.assert_default_berlin(
+        self.assertEqual(response["provider"], "fallback/default_munich")
+        self.assert_default_munich(
             response["result"],
             reason="mapbox_token_missing",
         )

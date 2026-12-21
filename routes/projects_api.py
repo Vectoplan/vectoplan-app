@@ -1760,6 +1760,23 @@ def _json_error(
     return _json_response(payload, status, no_store=True)
 
 
+def _saved_project_response(result: Any):
+    response, status = _result_response(result)
+    if not getattr(result, "ok", False) or not 200 <= status < 300:
+        return response, status
+    project = getattr(result, "project", None)
+    public_id = getattr(project, "public_id", None)
+    if public_id and not _project_is_demo(project):
+        from project_files import publish_response
+        # Publish only project details. Never serialize the workspace, members or login data.
+        summary = {k: str(getattr(project, k, None) or "") for k in (
+            "public_id", "name", "city", "street", "postal_code", "country", "cost_center")}
+        from services.project_service import _project_cost_center
+        summary["cost_center"] = _project_cost_center(project)
+        publish_response(response, "project", public_id, "Projektstammdaten.json", summary, project=public_id)
+    return response, status
+
+
 def _result_response(result: Any):
     try:
         payload = result.to_dict() if hasattr(result, "to_dict") else _safe_dict(result)
@@ -2186,8 +2203,8 @@ def geocoding_suggest():
         isinstance(item, Mapping)
         and bool(
             item.get("is_fallback")
-            or item.get("source") == "default_berlin"
-            or item.get("provider") == "fallback/default_berlin"
+            or item.get("source") == "default_munich"
+            or item.get("provider") == "fallback/default_munich"
         )
         for item in items
     )
@@ -2195,7 +2212,7 @@ def geocoding_suggest():
         {
             "ok": True,
             "items": items,
-            "provider": "default_berlin" if fallback_used else "mapbox",
+            "provider": "default_munich" if fallback_used else "mapbox",
             "attribution": None if fallback_used else "Mapbox",
             "fallback_used": fallback_used,
             "status": geocoding_status() if callable(geocoding_status) else {},
@@ -2223,7 +2240,7 @@ def projects_create():
 
         result = create_project_result(data, user_id=user_id)
 
-        return _result_response(result)
+        return _saved_project_response(result)
 
     except PermissionDenied as exc:
         return _permission_error_response(exc)
@@ -2279,7 +2296,7 @@ def projects_update(project_id: str):
             user_id=user_id,
         )
 
-        return _result_response(result)
+        return _saved_project_response(result)
 
     except PermissionDenied as exc:
         return _permission_error_response(exc)
@@ -2615,6 +2632,259 @@ def project_access_get(project_id: str):
         return _exception_response("project_access_get failed", exc, code="project_access_failed")
 
 
+@bp.route("/v1/projects/<project_id>/times", methods=["GET", "POST"])
+@bp.get("/v1/projects/<project_id>/times.csv")
+@bp.delete("/v1/projects/<project_id>/times/<int:entry_id>")
+def project_times(project_id, entry_id=None):
+    """Only editors book time. Project managers can also report team hours."""
+    from extensions import db
+    from models.project_time import ProjectTime
+    from flask import jsonify
+    from services import project_time
+
+    try:
+        error = _require_persistent_context()
+        if error is not None:
+            return error
+        uid = _current_user_id_optional()
+        project = resolve_project(project_id)
+        if not project or getattr(project, "archived_at", None):
+            return _json_error("Projekt nicht verfügbar.", 404)
+        _raise_if_demo_restricted(project)
+        if not uid:
+            return _json_error("Anmeldung erforderlich.", 401)
+        _require_project_permission_checked(project, "edit", uid)
+        access = serialize_project_permissions(project, user_id=uid)
+        if not access.get("can_edit") or access.get("role") not in {"owner", "admin", "editor"}:
+            return _json_error("Keine Berechtigung für die Zeiterfassung.", 403)
+        if request.method in {"POST", "DELETE"}:
+            if not request.is_json or request.headers.get("Sec-Fetch-Site") == "cross-site":
+                return _json_error("Ungültige Anfrage.", 400)
+            if entry_id is not None:
+                row = ProjectTime.query.filter_by(id=entry_id, project_id=project.id,
+                                                  user_id=uid, started=None).first()
+                if not row:
+                    return _json_error("Buchung nicht gefunden.", 404)
+                db.session.delete(row)
+                db.session.commit()
+                return _json_response({"ok": True})
+            body = request.get_json(silent=True)
+            if not isinstance(body, dict):
+                return _json_error("Ungültige Zeitangabe.", 422)
+            if body.get("kind") == "activity":
+                return project_time.activity(project.id, uid, body)
+            if body.get("kind") == "manual":
+                return project_time.manual(project.id, uid, body)
+            if body.get("kind") == "title":
+                return project_time.update_title(project.id, uid, body)
+            return _json_error("Unbekannte Buchungsart.", 422)
+        team = bool(access.get("can_manage_settings") and access.get("can_view_settings"))
+        rows = project_time.entries(project.id, uid, team, request.args)
+        if request.path.endswith(".csv"):
+            result = project_time.export(project, rows)
+        else:
+            result = jsonify(entries=rows, team=team)
+        result.headers["Cache-Control"] = "private, no-store"
+        return result
+    except PermissionDenied as exc:
+        return _permission_error_response(exc)
+    except ValueError as exc:
+        return _json_error(str(exc), 422)
+
+
+def _workspace_filecloud_grant(project, user_id, access, role, auth_id, context):
+    from services.filecloud_access_ticket import mint_filecloud_access_ticket
+    from services.filecloud_company import filecloud_metadata
+    public_id = str(project.public_id)
+    read_only = _project_read_only(project, user_id)
+    return mint_filecloud_access_ticket({
+        **filecloud_metadata(project),
+        "project_id": public_id, "project_name": str(project.name), "auth_user_id": auth_id,
+        "email": _current_email() or "", "display_name": str(context.get("display_name") or ""),
+        "account_id": str(context.get("account_id") or ""), "authenticated": True,
+        "role": role, "can_view": True, "can_edit": access.get("can_edit") is True and not read_only,
+        "can_manage": access.get("can_manage") is True and not read_only,
+        "read_only": read_only, "public_viewer": False, "access_mode": "authenticated",
+    }, ttl_seconds=120)
+
+
+def _qs_editor_url(project_id):
+    from os import getenv
+    from urllib.parse import quote, urlencode
+    platform = getenv("VECTOPLAN_PLATFORM_PUBLIC_URL", "http://localhost:5200").rstrip("/")
+    url = f"{platform}/editor/project={quote(str(project_id), safe='')}/qs"
+    wiki = _request_str("wiki", "", 240)
+    return url + ("?" + urlencode({"wiki": wiki}) if wiki else "")
+
+
+@bp.get("/ui/qs")
+def choose_qs_project():
+    from flask import render_template
+    error = _require_persistent_context()
+    if error is not None:
+        return error
+    result = list_projects_result(user_id=_current_user_id_optional(),
+                                  search=_request_str("q", "", 160) or None, limit=500, offset=0)
+    if not result.ok:
+        return _result_response(result)
+    return render_template("qs_projects.html", items=result.payload["items"], editor_url=_qs_editor_url,
+                           path=_request_str("wiki", "", 240))
+
+
+@bp.post("/ui/project/<project_id>/planning/<discipline>/<operation>")
+def project_planning(project_id, discipline, operation):
+    from services import planning
+    from routes.viewer import _configured_project_context
+    from requests import RequestException
+
+    assembly = operation in {"assemblylist", "assemblysave"}
+    workspace = "cad2d" if assembly and discipline == "cad" else planning.WORKSPACES.get(discipline)
+    if not workspace:
+        return _json_error("Unbekannter Fachbereich.", 404)
+    if (not request.is_json or request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+            or (request.content_length or 0) > (3145728 if operation in {"structure","acoustics","booksave","bookpdf","bookdraft"} else
+                                           1048576 if discipline == "energie" and operation in {"save","calculate","pdf"} else 104857)):
+        return _json_error("Ungültige Anfrage.", 400)
+    try:
+        error = _require_persistent_context()
+        if error is not None:
+            return error
+        uid, actor = _current_user_id_optional(), _current_auth_user_id()
+        project = resolve_project(project_id)
+        if not project or project.archived_at or project.is_demo or not uid or not actor:
+            return _json_error("Projektmitgliedschaft erforderlich.", 403)
+        _require_project_permission_checked(project, PERMISSION_VIEW, uid, allow_public_view=False)
+        access = serialize_project_permissions(project, user_id=uid)
+        role = access.get("role")
+        if role not in {"owner", "admin", "editor", "viewer"} or not access.get("can_view"):
+            return _json_error("Keine Projektberechtigung.", 403)
+        for area in dict.fromkeys(("cad2d", workspace)):
+            _, error = _configured_project_context(project_id, area)
+            if error is not None:
+                return error
+        edit = role != "viewer" and access.get("can_edit") is True and not _project_read_only(project, uid)
+        grant = None
+        if edit and ((discipline == "statik" and operation in {"pdf", "saf", "dossier", "bookpdf"})
+                     or (discipline == "schall" and operation == "bookpdf")
+                     or (discipline == "energie" and operation == "pdf")):
+            grant = _workspace_filecloud_grant(project, uid, access, role, actor,
+                                               _current_user_context_dict(ensure=False))
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return _json_error("Positionsdaten fehlen.", 400)
+        if assembly:
+            from services.assemblies import library
+            return library(project, edit, operation, data)
+        if discipline == "energie" and operation in {"energycosts", "energyrates"}:
+            from services import energy_funding
+            if operation == "energyrates":
+                return jsonify(rates=energy_funding.rates())
+            _, error = _configured_project_context(project_id, "lv")
+            if error is not None:
+                return error
+            return jsonify(documents=energy_funding.costs(project.public_id, actor))
+        if discipline == "schall" and operation == "schallqs":
+            from services import qs_client
+            ticket = _workspace_filecloud_grant(project, uid, access, role, actor,
+                                                _current_user_context_dict(ensure=False))
+            response = qs_client.call(project, actor=str(actor), edit=False, manage=False,
+                                      grant=ticket, body=b'{"action":"records"}')
+            if response.status_code != 200:
+                return _json_error("QS-Verzeichnis nicht verfügbar.", 503)
+            keys = ("key", "scope", "title", "sequence", "revision", "status")
+            return jsonify(records=[{key: r.get(key) for key in keys}
+                                    for r in response.get_json()["records"] if r.get("key")])
+        return planning.handle(project, uid, edit, discipline, operation, data, grant)
+    except PermissionDenied as exc:
+        return _permission_error_response(exc)
+    except (ValueError, TypeError):
+        return _json_error("Eingaben oder Modellstand prüfen.", 422)
+    except (RuntimeError, RequestException):
+        return _json_error("Planungsdienst nicht erreichbar.", 503)
+
+
+@bp.route("/ui/project/<project_id>/qs", methods=["GET", "POST"])
+def project_qs(project_id):
+    from services import qs_client
+    from requests import RequestException
+    try:
+        error = _require_persistent_context()
+        if error is not None:
+            return error
+        uid, actor = _current_user_id_optional(), _current_auth_user_id()
+        project = resolve_project(project_id)
+        if not project or project.archived_at or project.is_demo:
+            return _json_error("Projekt nicht verfügbar.", 404)
+        _require_project_permission_checked(project, PERMISSION_VIEW, uid, allow_public_view=False)
+        access = serialize_project_permissions(project, user_id=uid)
+        role = access.get("role")
+        if not actor or not uid or not access.get("can_view") or role not in {"owner","admin","editor","viewer"}:
+            return _json_error("Projektmitgliedschaft erforderlich.", 403)
+        edit = role != "viewer" and access.get("can_edit") is True and not _project_read_only(project, uid)
+        grant = None
+        if request.method == "POST":
+            if not request.is_json or request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+                return _json_error("Ungültige Anfrage.", 400)
+            if (request.content_length or 0) > 1024 * 1024:
+                return _json_error("Anfrage zu groß.", 413)
+            ctx = _current_user_context_dict(ensure=False)
+            grant = _workspace_filecloud_grant(project, uid, access, role, actor, ctx)
+        if request.method == "GET" and request.headers.get("Sec-Fetch-Dest") == "document":
+            from flask import redirect
+            return redirect(_qs_editor_url(project.public_id))
+        return qs_client.call(project, actor=str(actor), edit=edit,
+                              manage=edit and access.get("can_manage") is True,
+                              grant=grant, body=request.get_data() if request.method == "POST" else b"")
+    except PermissionDenied as exc:
+        return _permission_error_response(exc)
+    except (RuntimeError, RequestException):
+        return _json_error("Qualitätssicherung nicht erreichbar.", 503)
+
+
+@bp.route("/ui/project/<project_id>/mail", methods=["GET", "POST"])
+def project_mail(project_id):
+    """Keep organization settings and project permissions at the App boundary."""
+    from services import mail_client
+    from requests import RequestException
+
+    try:
+        error = _require_persistent_context()
+        if error is not None:
+            return error
+        uid, actor = _current_user_id_optional(), _current_auth_user_id()
+        project = resolve_project(project_id)
+        if not project or project.archived_at or project.is_demo:
+            return _json_error("Projektpostfach nicht verfügbar.", 404)
+        _require_project_permission_checked(project, PERMISSION_VIEW, uid, allow_public_view=False)
+        access = serialize_project_permissions(project, user_id=uid)
+        role = access.get("role")
+        if not actor or not uid or not access.get("can_view") or role not in {"owner","admin","editor","viewer"}:
+            return _json_error("Projektmitgliedschaft erforderlich.", 403)
+        if request.method == "POST":
+            if not request.is_json or request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+                return _json_error("Ungültige Anfrage.", 400)
+            if (request.content_length or 0) > 10 * 1024 * 1024:
+                return _json_error("Nachricht zu groß.", 413)
+        ctx = _current_user_context_dict(ensure=False)
+        account = str(project.auth_account_id or "").strip()
+        edit = role != "viewer" and access.get("can_edit") is True and not _project_read_only(project, uid)
+        manage = (account == str(ctx.get("account_id") or "") and ctx.get("can_manage_account") is True
+                  if account else role == "owner")
+        operation = "action" if request.method == "POST" else "download" if "download" in request.args else "page"
+        grant = None
+        if edit and operation == "action":
+            grant = _workspace_filecloud_grant(project, uid, access, role, actor, ctx)
+        return mail_client.call(project, operation, edit=edit, manage=edit and manage,
+                                actor=str(actor), id=request.args.get("download"), grant=grant,
+                                body=request.get_data() if operation == "action" else b"")
+    except PermissionDenied as exc:
+        return _permission_error_response(exc)
+    except (RuntimeError, RequestException):
+        if request.method == "GET":
+            return Response("Das Projektpostfach ist vorübergehend nicht erreichbar.", 503, mimetype="text/plain")
+        return _json_error("Maildienst nicht erreichbar.", 503)
+
+
 @bp.get("/v1/projects/<project_id>/filecloud-access")
 def project_filecloud_access(project_id: str):
     """Project-scoped ticket for server-to-server imports, also before setup.
@@ -2636,18 +2906,9 @@ def project_filecloud_access(project_id: str):
         auth_id = _current_auth_user_id()
         if not auth_id or role not in {"owner", "admin", "editor", "viewer"} or not access.get("can_view"):
             return _json_error("Filecloud benötigt eine bestätigte Projektmitgliedschaft.", 403, code="filecloud_access_denied")
-        from services.filecloud_access_ticket import mint_filecloud_access_ticket
-        context = _current_user_context_dict(ensure=False)
         public_id = str(project.public_id)
-        read_only = _project_read_only(project, user_id)
-        token = mint_filecloud_access_ticket({
-            "project_id": public_id, "project_name": str(project.name), "auth_user_id": auth_id,
-            "email": _current_email() or "", "display_name": str(context.get("display_name") or ""),
-            "account_id": str(context.get("account_id") or ""), "authenticated": True,
-            "role": role, "can_view": True, "can_edit": access.get("can_edit") is True and not read_only,
-            "can_manage": access.get("can_manage") is True and not read_only,
-            "read_only": read_only, "public_viewer": False, "access_mode": "authenticated",
-        }, ttl_seconds=120)
+        token = _workspace_filecloud_grant(project, user_id, access, role, auth_id,
+                                           _current_user_context_dict(ensure=False))
         return _json_response({"project_id": public_id, "ticket": token}, 200, no_store=True)
     except PermissionDenied as exc:
         return _permission_error_response(exc)
