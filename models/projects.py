@@ -899,6 +899,16 @@ def build_project_paths(public_id: Any) -> Dict[str, str]:
 # Project model
 # ─────────────────────────────────────────────────────────────
 
+# Separate from guest projects and from client-writable project metadata.
+demo_publications = db.Table(
+    "demo_publications",
+    db.Column("project_id", db.Integer, db.ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True),
+    db.Column("publisher", db.String(160), nullable=False),
+    db.Column("slug", db.String(40), nullable=False, unique=True),
+    extend_existing=True,
+)
+
+
 def _define_project_model(*, extend_existing: bool = False):
     class Project(TimestampMixin, SoftDeleteMixin, SerializationMixin, db.Model):
         """

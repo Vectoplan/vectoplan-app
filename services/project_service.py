@@ -3982,6 +3982,22 @@ def _ensure_or_update_demo_project(
 # Project creation / update
 # ─────────────────────────────────────────────────────────────
 
+def _authorize_demo_publication(data, auth_id, uid, project=None):
+    if not isinstance(data, dict) or "publish_demo" not in data:
+        return None
+    from services.demo_publication import may_publish
+    value = data["publish_demo"]
+    if (not isinstance(value, bool) or not auth_id or not uid
+            or not may_publish(get_platform_auth_context(), project, auth_id)
+            or (project is not None and project.owner_user_id != uid)):
+        raise PermissionDenied(
+            "Nur der erste Administrator kann eigene Projekte als Demo freigeben.",
+            permission="manage_settings", project_id=_project_public_id(project) if project else None,
+            user_id=uid, status_code=403, code="demo_publication_denied",
+        )
+    return value
+
+
 def create_project(
     data: Optional[Dict[str, Any]] = None,
     *,
@@ -3989,6 +4005,7 @@ def create_project(
     commit: bool = True,
     provision_chunk: Optional[bool] = None,
     defer_external_provisioning: bool = False,
+    storage_only: bool = False,
 ) -> Any:
     """Create the App project first, then provision Chunk in a second transaction.
 
@@ -4008,6 +4025,7 @@ def create_project(
         160,
     ) or None
 
+    publish_demo = _authorize_demo_publication(data, auth_user_id, uid)
     payload = _normalize_project_payload(data, for_update=False)
     _enrich_project_payload_with_mapbox(payload)
     visibility = _normalize_visibility(payload.get("visibility"), PROJECT_VISIBILITY_PRIVATE)
@@ -4015,7 +4033,9 @@ def create_project(
     should_provision = _chunk_provisioning_enabled() if provision_chunk is None else bool(provision_chunk)
     # Intranet clients open CAD/3D directly after POST /v1/projects. Complete
     # the existing post-commit provisioning and permission sync before returning.
-    if _config_bool("VECTOPLAN_APP_WAIT_FOR_WORKSPACE", False):
+    if storage_only:
+        defer_external_provisioning = True
+    elif _config_bool("VECTOPLAN_APP_WAIT_FOR_WORKSPACE", False):
         defer_external_provisioning = False
 
     project = Project(
@@ -4095,6 +4115,9 @@ def create_project(
 
         db.session.add(project)
         db.session.flush()
+        if publish_demo:
+            from services.demo_publication import set_publication
+            set_publication(project, True)
         _ensure_project_cost_center(project)
         conv = _create_conversation_for_project(project, title=project.name)
 
@@ -4214,8 +4237,9 @@ def create_project(
                 _db_rollback_safely()
 
     if commit:
-        from services.mail_client import reserve
-        reserve(project)
+        if not storage_only:
+            from services.mail_client import reserve
+            reserve(project)
         core_result = (
             {
                 "ok": True,
@@ -4223,7 +4247,7 @@ def create_project(
                 "deferred": True,
                 "code": "core_provisioning_deferred",
             }
-            if defer_external_provisioning and _core_provisioning_enabled()
+            if storage_only or (defer_external_provisioning and _core_provisioning_enabled())
             else _ensure_project_core_link_best_effort(project, actor_user_id=uid)
         )
         try:
@@ -4241,6 +4265,7 @@ def update_project(
     user_id: Optional[int] = None,
     commit: bool = True,
     provision_chunk_if_missing: bool = True,
+    storage_only: bool = False,
 ) -> Any:
     if project is None:
         raise ValueError("project required")
@@ -4263,6 +4288,7 @@ def update_project(
         auth_user_id = require_actor_auth_user_id(uid)
         require_project_permission(project, PERMISSION_EDIT, uid, allow_public_view=False)
 
+    publish_demo = _authorize_demo_publication(data, auth_user_id, uid, project)
     request_data = _safe_dict(data)
     settings_requested = bool(
         "settings" in request_data
@@ -4285,6 +4311,9 @@ def update_project(
         _enrich_project_payload_with_mapbox(payload, existing_project=project)
     old_visibility = _normalize_visibility(getattr(project, "visibility", PROJECT_VISIBILITY_PRIVATE))
     _apply_project_payload(project, payload)
+    if publish_demo is not None:
+        from services.demo_publication import set_publication
+        set_publication(project, publish_demo)
     _ensure_project_cost_center(project)
     new_visibility = _normalize_visibility(getattr(project, "visibility", PROJECT_VISIBILITY_PRIVATE))
     conv = get_or_create_project_conversation(project, commit=False)
@@ -4307,6 +4336,7 @@ def update_project(
     should_provision = bool(
         not _project_is_demo(project)
         and provision_chunk_if_missing
+        and not storage_only
         and _should_attempt_chunk_provision(project)
     )
     if should_provision:
@@ -4344,7 +4374,7 @@ def update_project(
         except Exception as exc:
             _log_exception("post-update chunk provisioning failed", exc)
 
-    if commit and not _project_is_demo(project):
+    if commit and not storage_only and not _project_is_demo(project):
         core_result = _ensure_project_core_link_best_effort(project, actor_user_id=uid)
         try:
             setattr(project, "_last_core_operation_result", core_result)
@@ -4566,6 +4596,8 @@ def transfer_project_owner(
             project.transferred_from_user_id = old_owner_user_id or None
             project.transferred_at = _utcnow()
 
+        from services.demo_publication import set_publication
+        set_publication(project, False)
         project.auth_owner_user_id = new_owner_auth_user_id
         project.owner_subject_type = "user"
         project.updated_at = _utcnow()
@@ -5226,7 +5258,9 @@ def _dashboard_validation_error_result(exc: ProjectDashboardValidationError) -> 
     )
 
 
-def create_project_result(data: Optional[Dict[str, Any]], *, user_id: Optional[int] = None) -> ProjectOperationResult:
+def create_project_result(
+    data: Optional[Dict[str, Any]], *, user_id: Optional[int] = None, storage_only: bool = False,
+) -> ProjectOperationResult:
     try:
         context = get_actor_context(user_id)
 
@@ -5274,6 +5308,7 @@ def create_project_result(data: Optional[Dict[str, Any]], *, user_id: Optional[i
             user_id=user_id,
             commit=True,
             defer_external_provisioning=True,
+            storage_only=storage_only,
         )
         chunk = _project_chunk_refs(project)
         last_result = getattr(project, "_last_chunk_operation_result", None)
@@ -5388,6 +5423,7 @@ def update_project_result(
     data: Optional[Dict[str, Any]],
     *,
     user_id: Optional[int] = None,
+    storage_only: bool = False,
 ) -> ProjectOperationResult:
     try:
         project = resolve_project(project_identifier)
@@ -5400,7 +5436,10 @@ def update_project_result(
                 error="project not found",
             )
 
-        project = update_project(project, data, user_id=user_id, commit=True)
+        project = update_project(
+            project, data, user_id=user_id, commit=True,
+            storage_only=storage_only,
+        )
 
         return ProjectOperationResult(
             ok=True,

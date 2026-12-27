@@ -3429,6 +3429,12 @@ def _render_project_workspace(context: Mapping[str, Any]) -> Response:
                     context_exc.__class__.__name__,
                 )
 
+        from services.demo_publication import is_published, may_publish
+        candidate = context_dict.get("_project_obj")
+        context_dict["can_publish_demo"] = may_publish(_platform_auth_context(), candidate)
+        context_dict["demo_published"] = bool(
+            context_dict["can_publish_demo"] and candidate is not None and is_published(candidate)
+        )
         html = render_template(template_name, **dict(context_dict))
         response = _html_response(html, status=200)
         try:

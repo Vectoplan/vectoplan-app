@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from urllib.parse import parse_qs, urlsplit
 
-from services.workspace_embed_service import WORKSPACE_CAD2D, build_workspace_embed_result
+from services.workspace_embed_service import WORKSPACE_CAD2D, WORKSPACE_EDITOR3D, build_workspace_embed_result
 
 
 def _project(*, include_core: bool = True) -> dict:
@@ -69,3 +69,23 @@ def test_cad_embed_requires_a_ready_core_reference() -> None:
     assert result.ok is False
     assert result.code == "core_project_not_ready"
     assert result.status_code == 409
+
+
+def test_core_id_alone_does_not_make_a_new_project_ready_for_cad_projection() -> None:
+    payload = {
+        "public_id": "prj_new_12345678",
+        "access": {"role": "owner", "can_view": True},
+        "service_refs": {
+            "core": {"status": "ready", "core_project_id": "core-new"},
+            "chunk": {"status": "pending"},
+        },
+    }
+    user = {"authenticated": True, "persistent": True}
+    cad = build_workspace_embed_result(WORKSPACE_CAD2D, project_payload=payload, current_user=user)
+    assert not cad.ok and cad.code == "chunk_not_ready"
+    editor = build_workspace_embed_result(WORKSPACE_EDITOR3D, project_payload=payload, current_user=user)
+    assert not editor.ok and editor.code == "chunk_not_ready"
+    denied = build_workspace_embed_result(
+        WORKSPACE_CAD2D, project_payload={**payload, "access": {"can_view": False}}, current_user=user,
+    )
+    assert not denied.ok

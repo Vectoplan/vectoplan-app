@@ -1,6 +1,6 @@
 /* Studio chrome is independent of the technical pen colours of the sheet. */
 .cad-app {
-  --rail:56px; --dock:clamp(328px,22vw,390px); --bar:0px; --header:50px; --split:50%;
+  --rail:56px; --dock:clamp(328px,22vw,390px); --bar:0px; --header:50px;
   --st-base:#f7f9fc; --st-panel:#fff; --st-line:#d2dce8; --st-text:#172b44;
   --st-soft:#435873; --st-blue:var(--accent); --st-amber:#ffbd62;
   grid-template-areas:"header header" "workspace dock";
@@ -23,7 +23,7 @@
 .studio-ui button:focus-visible,.studio-ui input:focus-visible {outline-color:var(--accent);outline-offset:0}
 .studio-ui button:disabled {opacity:.56}
 .studio-ui button:is([aria-pressed=true],.is-active) {background:var(--st-blue);color:white;border-color:#578dca}
-.studio-bar,.studio-spaces,.studio-commands,.studio-tabs,#design-actions,#preview-actions,
+.studio-bar,.studio-spaces,.studio-commands,#design-actions,#preview-actions,
 .studio-active,.studio-heading {display:flex;align-items:center;gap:6px;min-width:0}
 .studio-bar {grid-area:header;position:relative;z-index:40;padding:5px 8px;gap:10px;border-bottom:1px solid var(--st-line)}
 .studio-bar .cad-toolbar-icon,.studio-active .cad-toolbar-icon,
@@ -32,11 +32,9 @@
   display:inline-flex;align-items:center;justify-content:center;flex:none;padding:6px;min-width:36px;height:36px;
   color:#304867;background:transparent;border:1px solid transparent;border-radius:6px
 }
-.studio-spaces,.studio-tabs {flex:none;gap:2px}
+.studio-spaces {flex:none;gap:2px}
 .studio-spaces button {padding:6px 11px;gap:8px;font-weight:600}
 .studio-spaces button[aria-pressed=true] {background:#e8f1ff;color:#1152af;border-color:#cddfff}
-.studio-tabs {background:#f1f5fa;padding:2px;border-radius:7px}
-.studio-tabs button {font-size:15px;font-weight:600;min-width:41px;min-height:32px;height:32px}
 .studio-commands {flex:1;flex-wrap:wrap;gap:3px;padding-left:9px;border-left:1px solid var(--st-line)}
 .studio-commands>div {flex:none}
 .studio-side {grid-area:dock;border-left:1px solid var(--st-line);display:grid;min-height:0;grid-template-rows:auto minmax(0,calc(var(--outliner,37%) - 50px)) 6px minmax(0,1fr);overflow:hidden}

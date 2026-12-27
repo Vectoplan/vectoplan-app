@@ -7,3 +7,7 @@ __pycache__/
 *.pyc
 services/app/packages/cad-viewer/**/dist/*
 !services/app/packages/cad-viewer/
+.git
+.env
+.env.*
+*.log

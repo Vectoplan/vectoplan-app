@@ -93,7 +93,11 @@ def handle(project,actor,editable,operation,data,grant):
             raise ValueError("Rechenlauf fehlt.")
         env,default=ENDPOINTS["statik"]
         url=(os.environ.get(env) or default).rstrip("/")+"/planning/bookprogress"
-        response=requests.post(url,json=dict(project=project.public_id,ticket=ticket),
+        progress=dict(project=project.public_id,ticket=ticket)
+        frame=data.get("frame")
+        if isinstance(frame,str) and len(frame)==32 and frame.isalnum():
+            progress["frame"]=frame
+        response=requests.post(url,json=progress,
                                headers={"X-Vectoplan-Project-Id":project.public_id},timeout=(2,4))
         return Response(response.content,status=response.status_code,mimetype="application/json",
                         headers={"Cache-Control":"private, no-store"})
@@ -129,6 +133,8 @@ def handle(project,actor,editable,operation,data,grant):
         body["wallTrial"]=data["wallTrial"]
     if operation=="structure" and ticket:
         body["ticket"]=ticket
+        if data.get("progressive") is True and "wallTrial" not in body:
+            body["progressive"]=True
     env,default=ENDPOINTS["statik"]
     warm=operation=="structure" and data.get("background") is True and "wallTrial" not in body and not ticket
     url=(os.environ.get(env) or default).rstrip("/")+"/planning/"+("precompute" if warm else operation)

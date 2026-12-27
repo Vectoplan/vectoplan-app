@@ -16,7 +16,7 @@ const workspaces = [
   ['energy_calculation', 'energie'], ['sound_protection_calculation', 'schallschutz'],
 ];
 
-function fixture(path = `${base}/2d`, embedded = false) {
+function fixture(path = `${base}/2d`, embedded = false, creating = false) {
   const changes = [], handlers = {}, sent = [];
   let reloads = 0;
   const window = {
@@ -37,19 +37,135 @@ function fixture(path = `${base}/2d`, embedded = false) {
   vm.runInContext(source, context);
   Object.assign(context, {
     platformParentOrigin: () => embedded ? 'http://localhost:5200' : '',
-    projectPublicId: () => project,
-    isWorkspaceModeAllowed: () => true,
+    ...(!creating && { projectPublicId: () => project, isWorkspaceModeAllowed: () => true }),
     setUiMode: mode => { uiState.workspaceMode = mode; return mode; },
     activateWorkspaceFrame() {}, setRawOpenUrl() {}, prepareEditorPreloadFrame() {},
     cacheBustLocalUrl: target => target, hardSwapIframe() {}, versionsClose() {},
     showStatus() {}, persistWorkspaceMode: async () => {},
-    filesUrl: () => '/files', resolve2dUrl: async () => '/2d', editorUrl: () => '/3d',
+    filesUrl: () => '/files', ...(!creating && {resolve2dUrl: async () => '/2d'}), editorUrl: () => '/3d',
   });
   const navigate = (workspace, source = 'workspace_mode') => context.relayProjectNavigation(
     { projectPublicId: project, workspace }, source,
   );
   return { context, window, uiState, changes, handlers, sent, navigate, reloads: () => reloads };
 }
+
+function creationFixture() {
+  const { context, window, sent } = fixture('/project=new', true, true);
+  // Run the real API defaults. A new workspace already has a chat ID, but
+  // its project-specific paths arrive only in the project:created event.
+  vm.runInContext(fs.readFileSync(require.resolve('../static/js/chat/api.js'), 'utf8')
+    .replace(/^export /gm, ''), context);
+  window.APP_CONFIG = {
+    projectPublicId: 'new', projectIsNew: true, chatId: 'chat_before_save',
+    projectPagePath: '/ui/project/new/project', lvPagePath: '',
+    workspaceTabs: { lv: { path: '', enabled: false } },
+  };
+  const button = path => ({
+    dataset: { workspacePath: path }, classList: { toggle() {} }, setAttribute() {},
+  });
+  const buttons = {
+    modeLvBtn: button(''), modeQsBtn: button(''), modeProjectBtn: button('/ui/project/new/project'),
+    modeMapBtn: button(''), mode2dBtn: button(''),
+  };
+  const root = { dataset: {} }, frames = [];
+  Object.assign(context, {
+    $: id => buttons[id], document: { querySelector: () => root }, location: window.location, URLSearchParams,
+    hardSwapIframe: target => frames.push(target), refreshProjectSidebar() {}, refreshVersionsUI() {},
+  });
+  context.syncWorkspaceGating({ fallbackToProject: false });
+  const save = (public_id, paths = {}) => context.handleProjectSaved({
+    project: { public_id, is_configured: true, paths },
+  }, 'vectoplan:project:created');
+  return { context, buttons, save, frames, sent };
+}
+
+test('creating a project replaces temporary state paths for boundary, map and coordinate edits', () => {
+  const {context} = creationFixture();
+  const config = context.window.APP_CONFIG;
+  Object.assign(config, {authenticated: true, persistent: true, projectApiPath: '/v1/projects',
+    workspacePaths: {statePutPath: '/v1/chats/old/state', stateGetPath: '/v1/chats/old/state'}});
+  context.handleProjectSaved({project: {public_id: project, is_configured: true,
+    conversation_id: 'saved-chat', access:{can_view:true,can_edit:true}}}, 'vectoplan:project:created');
+  assert.equal(config.chatId, 'saved-chat');
+  for(const name of ['statePutPath','stateGetPath'])
+    assert.equal(context.pathValue(name), '/v1/chats/saved-chat/viewer/selection');
+  assert.equal(context.pathValue('projectApiPath'), '/v1/projects/' + project);
+});
+
+test('planning after creation uses the saved project for the CAD frame and all three disciplines', async () => {
+  const { context, buttons, frames, sent } = creationFixture();
+  const config = context.window.APP_CONFIG;
+  Object.assign(config, { authenticated: true, persistent: true, planningMember: false,
+    workspacePaths: {cadEmbedJsonPath: '/ui/chat/previous/cad-embed.json'} });
+  const calls = [];
+  context.fetch = async path => {
+    calls.push(path);
+    return {ok: true, json: async () => path.endsWith('cad-embed.json') ?
+      {iframe_url: 'http://localhost:5104/cad?core_project_id=c&project_public_id=' + project} : {project}};
+  };
+  Object.assign(context, {setTimeout: () => 1, setFrameDataset() {}});
+  vm.runInContext(fs.readFileSync(require.resolve('../static/js/chat/planning-bridge.js'), 'utf8') +
+    '\nmountPlanningFrame = url => { planningFrame = {contentWindow:{postMessage(){}}, dataset:{}}; return true; };', context);
+  context.handleProjectSaved({project: {public_id: project, is_configured: true, access:{can_view:true}}},
+    'vectoplan:project:created');
+  assert.equal(config.planningMember, true);
+  assert.equal(config.cadEmbedJsonPath, '/ui/project/' + project + '/cad-embed.json');
+  await context.setWorkspaceMode('lv');
+  assert.equal(frames.at(-1), '/ui/project/' + project + '/lv');
+  for (const [mode, discipline, suffix] of [
+    ['structural_calculation','statik','statik'], ['energy_calculation','energie','energie'],
+    ['sound_protection_calculation','schall','schallschutz']]) {
+    assert.equal(await context.setWorkspaceMode(mode), true);
+    assert.ok(calls.includes('/ui/project/' + project + '/planning/' + discipline + '/open'));
+    assert.equal(sent.at(-1)[0].detail.workspacePath, base + '/' + suffix);
+  }
+  assert.ok(calls.includes(config.cadEmbedJsonPath));
+  assert.ok(calls.every(path => path.startsWith('/ui/project/' + project + '/')));
+  context.updateAppConfigProject({public_id:project, is_configured:true, access:{can_view:true, public_viewer:true}});
+  assert.equal(config.planningMember, false);
+});
+
+test('first LV click after creating a project opens the project LV without a page reload', async () => {
+  const { context, buttons, save, frames, sent } = creationFixture();
+  assert.equal(buttons.modeLvBtn.disabled, true);
+  assert.equal(buttons.modeLvBtn.dataset.workspacePath, '');
+  save(project);
+  assert.equal(await context.setWorkspaceMode('lv'), true);
+  assert.equal(sent.at(-1)[0].detail.workspacePath, `${base}/lv`);
+  assert.equal(frames.at(-1), `/ui/project/${project}/lv`);
+  assert.equal(buttons.modeLvBtn.disabled, false);
+  assert.equal(buttons.modeLvBtn.dataset.workspacePath, frames.at(-1));
+  assert.equal(buttons.modeProjectBtn.dataset.workspacePath, `/ui/project/${project}/project`);
+  assert.equal(buttons.modeMapBtn.dataset.workspacePath, `/ui/project/${project}/map`);
+  assert.equal(buttons.mode2dBtn.dataset.workspacePath, `/ui/project/${project}/cad2d`);
+});
+
+test('switching LV to QS and back after saving keeps frame and platform route together', async () => {
+  const { context, buttons, frames, sent } = creationFixture();
+  Object.assign(context.window.APP_CONFIG, { authenticated: true, persistent: true });
+  context.handleProjectSaved({
+    project: { public_id: project, is_configured: true, access: { can_view: true } },
+  }, 'vectoplan:project:created');
+  assert.equal(buttons.modeQsBtn.disabled, false);
+  for (const mode of ['lv', 'qs', 'lv']) {
+    assert.equal(await context.setWorkspaceMode(mode), true);
+    const target = new URL(frames.at(-1), context.location);
+    assert.equal(target.pathname, `/ui/project/${project}/${mode}`);
+    if (mode === 'qs') assert.equal(target.searchParams.get('allow_embed'), '1');
+    assert.equal(sent.at(-1)[0].detail.workspacePath, `${base}/${mode}`);
+  }
+});
+
+test('workspace paths follow the active project and retain its explicit LV route', async () => {
+  const { context, buttons, save, frames } = creationFixture();
+  save(project);
+  const target = '/ui/project/prj_second_12345/lv?allow_embed=1';
+  save('prj_second_12345', { lvPagePath: target });
+  assert.equal(await context.setWorkspaceMode('lv'), true);
+  assert.equal(frames.at(-1), target);
+  assert.equal(buttons.modeLvBtn.dataset.workspacePath, target);
+});
 
 function projectSidebarFixture(path) {
   const document = { readyState: 'loading', addEventListener() {} };

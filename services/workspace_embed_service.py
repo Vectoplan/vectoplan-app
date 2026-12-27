@@ -2613,7 +2613,35 @@ def build_workspace_embed_result(
                 expires = int(time.time()) + 4 * 3600
                 scope = f"cad-model-v1:{core_project_id}:{mode}:{expires}"
                 signature = hmac.digest(secret.encode(), scope.encode(), "sha256").hex()
-                url = urlsplit(url)._replace(fragment=f"cad_access={mode}.{expires}.{signature}").geturl()
+                fragment = f"cad_access={mode}.{expires}.{signature}"
+                # Only a verified personal identity may carry a catalog across
+                # projects. Without one the private namespace ends at this project.
+                if not access.public_viewer:
+                    from hashlib import sha256
+                    user_id = _canonical_auth_user_id(user)
+                    if (mode == "rw" and access.persistent and access.authenticated and user_id
+                            and project_public_id and access.role in {"owner","admin","editor"}
+                            and _config_str("VECTOPLAN_FILECLOUD_ACCESS_TICKET_SECRET")):
+                        from services.filecloud_access_ticket import mint_filecloud_access_ticket, FilecloudAccessTicketError
+                        from services.filecloud_company import filecloud_metadata
+                        try:
+                            publication = mint_filecloud_access_ticket({
+                                **(filecloud_metadata(project) if project is not None else {}),
+                                "project_id": project_public_id, "project_name": payload.get("name") or project_public_id,
+                                "auth_user_id": user_id, "authenticated": True, "role": access.role,
+                                "can_view": True, "can_edit": True, "can_manage": False,
+                                "cad_design_only": core_project_id,
+                            }, ttl_seconds=900)
+                            fragment += "&cad_publication=" + publication
+                        except FilecloudAccessTicketError:
+                            # The Core commit can still be queued for a later authorized retry.
+                            pass
+                    identity = f"user:{user_id}" if user_id else f"project:{core_project_id}"
+                    tenant = sha256(f"vectoplan-recipes-v1:{identity}".encode()).hexdigest()
+                    grant = f"{tenant}.{core_project_id}.{mode}.{expires}"
+                    signed = hmac.digest(secret.encode(), f"cad-recipes-v1:{grant}".encode(), "sha256").hex()
+                    fragment += f"&recipe_access={grant}.{signed}"
+                url = urlsplit(url)._replace(fragment=fragment).geturl()
         if not url:
             return failure("url_build_failed", 500, "The embed URL could not be built.", target=target)
 

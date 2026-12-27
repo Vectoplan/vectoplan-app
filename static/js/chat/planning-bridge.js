@@ -19,7 +19,7 @@
     }
     return response.json();
   }
-  window.VPPlanning = ({frame, projectId, resolveCad, load, status, allowed, preload, loading}) => {
+  window.VPPlanning = ({frame, projectId, resolveCad, load, status, allowed, preload, loading, openCad}) => {
     let active, warm, serial = 0;
     async function planningUrl(project) {
       const url = new URL(await resolveCad(),location.href);
@@ -118,6 +118,11 @@
       if(data?.type==="vp:statik-ready")return precompute(event);
       if (!session || event.origin !== session.origin || event.source !== session.frame.contentWindow ||
           frame() !== session.frame || session.project !== projectId() || data?.project !== session.project) return;
+      if (data.type === "vp:open-cad") {
+        if (session.ready && !session.activating && session.context.id!=="cad" &&
+            data.discipline===session.context.id && allowed("2d")) openCad?.();
+        return;
+      }
       if (data.type === "vp:ready") {
         if (session.activating || session.ready) return;
         try {
@@ -126,6 +131,24 @@
         return;
       }
       const port = event.ports[0];
+      if(port&&data.type==="vp:renew-cad"){
+        // Only the active, authorised CAD frame may renew its existing grant.
+        // Recheck the binding after the asynchronous embed request as well.
+        const current=()=>session===active&&session.frame===frame()&&session.project===projectId()&&
+          session.frame.contentWindow===event.source&&allowed("2d")&&allowed(session.mode);
+        try{
+          const previous=new URL(session.url);
+          const url=current()&&await planningUrl(session.project);
+          const access=url&&url.hash&&new URLSearchParams(url.hash.slice(1));
+          const mode=new URLSearchParams(previous.hash.slice(1)).get("cad_access")?.split(".")[0];
+          if(!current()||!access||url.origin!==session.origin||url.pathname!==previous.pathname||
+              url.searchParams.get("core_project_id")!==previous.searchParams.get("core_project_id")||
+              !mode||!access.get("cad_access")?.startsWith(mode+"."))throw Error();
+          port.postMessage({access:access.get("cad_access"),publication:access.get("cad_publication")});
+        }catch{port.postMessage({})}
+        finally{port.close?.()}
+        return;
+      }
       if (!port || data.type !== "vp:command") return;
       let controller;
       try {

@@ -2449,6 +2449,9 @@
         visibility: visibility
       };
 
+      var demo = queryById("projectPublishDemo");
+      if (demo && demo.checked !== demo.defaultChecked) payload.publish_demo = demo.checked;
+
       // Management fields are sent only after an explicit change. This keeps
       // ordinary autosaves from replacing existing settings with empty values.
       if (state.dashboardDirty && canManageProjectSettings()) {
@@ -3231,6 +3234,8 @@
         throw responseError;
       }
 
+      var demo = queryById("projectPublishDemo");
+      if (demo && typeof payload.publish_demo === "boolean") demo.defaultChecked = payload.publish_demo;
       var detail = updateAfterSave(response, wasNew);
       if (!wasNew) {
         syncDashboardPreview();
@@ -3293,6 +3298,8 @@
         return false;
       }
 
+      var demo = queryById("projectPublishDemo");
+      if (demo) demo.checked = demo.defaultChecked;
       if (state.originalPayload) {
         var p = {
           id: state.config.projectId,
@@ -3429,7 +3436,7 @@
       addListener(refs.form, "submit", onSubmit);
       addListener(refs.reset, "click", onResetClick);
 
-      [refs.name, refs.description, refs.addressText].forEach(function wireInput(element) {
+      [refs.name, refs.description, refs.addressText, queryById("projectPublishDemo")].forEach(function wireInput(element) {
         addListener(element, "input", function onInput() {
           if (!canWriteProject()) { return; }
           removeFieldError(element);

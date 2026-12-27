@@ -20,7 +20,7 @@ function fixture(options={}){
     ports[0].postMessage({ok:frame.canLeave!==false});
   }}};
   const window={addEventListener:(_,fn)=>window.receive=fn};
-  vm.runInNewContext(code,{window,URL,MessageChannel,AbortController,setTimeout(fn,ms){return setTimeout(fn,ms).unref()},clearTimeout,
+  vm.runInNewContext(code,{window,URL,URLSearchParams,MessageChannel,AbortController,setTimeout(fn,ms){return setTimeout(fn,ms).unref()},clearTimeout,
     location:new URL("https://app.test/project=a"),
     async fetch(path,init) {
       bodies.push(JSON.parse(init.body));
@@ -35,6 +35,42 @@ function fixture(options={}){
   }
   return {navigate,message,mounts,requests,errors,messages,frame,bodies};
 }
+
+test("CAD renewal is bound to the active frame, same origin, project and permission",async()=>{
+  const initial="https://cad.test/cad?core_project_id=c&project_public_id=a#cad_access=rw.old";
+  let url=initial;
+  const t=fixture({resolveCad:()=>url});
+  await t.navigate("2d");
+  await t.message({type:"vp:ready"});
+  const replies=[],ports=[{postMessage:data=>replies.push(data)}];
+  const renew={type:"vp:renew-cad"};
+  await t.message(renew,{ports,source:{}});
+  await t.message(renew,{ports,origin:"https://other.example"});
+  assert.equal(replies.length,0);
+  for(url of [initial.replace("=c&","=d&"),initial.replace("cad.test","other.test"),
+    initial.replace("rw.","ro."),initial.replace("=a#","=b#")]){
+    await t.message(renew,{ports});
+    assert.equal(replies.at(-1).access,undefined);
+  }
+  url=initial.replace(".old",".new")+"&cad_publication=publication";
+  await t.message(renew,{ports});
+  assert.equal(replies.at(-1).access,"rw.new");
+  assert.equal(replies.at(-1).publication,"publication");
+});
+
+test("only the active discipline of the current project can open CAD",async()=>{
+  let opened=0;
+  const t=fixture({openCad:()=>opened++});
+  await t.navigate("structural_calculation");
+  await t.message({type:"vp:ready"});
+  const request={type:"vp:open-cad",discipline:"statik"};
+  await t.message({...request,project:"other"});
+  await t.message(request,{origin:"https://other.example"});
+  await t.message({...request,discipline:"schall"});
+  assert.equal(opened,0);
+  await t.message(request);
+  assert.equal(opened,1);
+});
 
 test("structural preview waits for activation on the other port and gets an acknowledgement",async()=>{
   const t=fixture(),replies=[];

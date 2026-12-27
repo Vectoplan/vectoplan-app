@@ -45,13 +45,59 @@
         const hit=lookup(op,p);
         if(hit)return hit;
         const data=await send(op,p,signal);
-        if(data&&!signal?.aborted&&scope.model===p.model&&(!data.model||data.model===p.model)){
+        if(data&&!data.pending&&!signal?.aborted&&scope.model===p.model&&(!data.model||data.model===p.model)){
           if(op!=="acoustics"||data.geometry)remember(op,p,data);
         }
         return data;
       }
       return Object.assign(run,{lookup,remember,invalidateAcoustics(){if(id==="schall")bucket.clear()}});
     };
+  }
+  // CAD exposes a projection fingerprint, the App a quantity ETag. Only the
+  // revision number is shared. Recheck the App whenever the projection changes.
+  function watchRevision(host,scope,request){
+    let seen,serial=0,timer,attempt=0,checking=false,issue=null;
+    const matches=(a,b)=>!!a&&!!b&&a.split("|")[0]===b.split("|")[0];
+    function cancel(){
+      clearTimeout(timer);
+      serial++;
+      checking=false;issue=null;
+    }
+    async function check(){
+      if(!seen||host.revision()!==seen)return;
+      cancel();
+      const ticket=serial;
+      checking=true;
+      const current=()=>ticket===serial&&host.revision()===seen;
+      try{
+        const data=await request("revision",{});
+        if(!current())return;
+        if(matches(seen,data.model)){
+          scope.model=data.model;
+          attempt=0;
+          return;
+        }
+        if(Number(data.model?.split("|")[0])>Number(seen.split("|")[0]))await host.pullModel?.();
+        if(!current())return;
+        throw Error("Projekt und Ansicht haben unterschiedliche Versionen.");
+      }catch(error){
+        if(!current())return;
+        scope.model=null;
+        issue={label:"Projektstand wird erneut geprüft",title:error.message,action:"Jetzt prüfen",retry:check};
+        timer=setTimeout(check,Math.min(30000,750*2**attempt++));
+      }finally{
+        if(ticket===serial){checking=false;host.refresh()}
+      }
+    }
+    return {cancel,get issue(){return issue},get checking(){return checking},
+      observe(revision){
+        if(seen!==revision){
+          const first=seen===undefined;
+          cancel();seen=revision;attempt=0;
+          if(!scope.demo&&revision&&(!first||!matches(revision,scope.model)))void check();
+        }
+        return !scope.demo&&!checking&&matches(revision,scope.model)?scope.model:null;
+      }};
   }
   function mount(host) {
     const cached=calculationCache();
@@ -75,16 +121,6 @@
     let extension, scope, mod, origin, item, model, current, page=0, busy=false, loading=0, timer, loadCase="all";
     const records=new Map();
     const dirty=()=>!!extension?.dirty() || (!extension?.handlesPositions && [...records.values()].some(r=>r.dirty));
-    const assemblies=byId("vp-assemblies");
-    let editingAssembly=false;
-    if(assemblies)assemblies.onclick=async()=>{
-      if(editingAssembly||busy||extension?.busy()||dirty()||!host.canLeave())
-        return announce("Laufende Bearbeitung zuerst abschließen.",true);
-      editingAssembly=true;
-      try{await window.VPAssemblyEditor.open({host,command});}
-      catch(error){announce(error.message,true);}
-      finally{editingAssembly=false;}
-    };
     function announce(text,problem=false) {
       notice.textContent=text;
       notice.hidden=false;
@@ -94,7 +130,7 @@
     }
     function send(operation,payload,signal) {
       const preview=operation==="structure" || operation==="acoustics",discipline=mod.id;
-      let duration=65000;
+      let duration=operation==="revision"?15000:65000;
       if(discipline==="statik"){
         const settings=payload?.changes?.global;
         const iterative=(settings?.sizing??(payload?.version===0?"adaptive":"fixed"))!=="fixed" ||
@@ -174,41 +210,27 @@
         window.parent.postMessage({type:"vp:statik-ready",project,revision:revision.split("|")[0]},origin||"*");
       },initial?0:2500);
     }
-    let observed,checking=false;
+    let observed,checking=false,watch,lastIssue;
+    host.modelStatus=()=>watch?.issue||host.syncIssue?.();
+    host.modelNotice=()=>{
+      const issue=host.modelStatus(),box=node("div",null,"vp-heading");
+      box.setAttribute("role","status");
+      box.append(node("strong",issue?.label||"Modell wird geladen …"));
+      if(issue?.title)box.append(node("small",issue.title));
+      if(issue?.action)box.append(button(issue.action,issue.retry||host.resolveIssue));
+      return box;
+    };
     function sync(next,revision) {
       offer(revision);
       if (!mod || mod.id==="cad") return;
-      if (observed!==revision) {
-        const first=observed===undefined;
-        observed=revision;
-        if (!revision) {
-          checking=false;
-        } else if (!first || revision.split("|")[0]!==scope.model?.split("|")[0]) {
-          const session=scope;
-          checking=true;
-          command("revision",{}).then(data=>{
-            if (session===scope && revision===observed) {
-              scope.model=data.model;
-              checking=false;
-              if (scope.model===model) overlays();
-              host.refresh();
-            }
-          }).catch(error=>{
-            if(session===scope && revision===observed) {
-              checking=false;scope.model=null;host.refresh();announce(error.message,true);
-            }
-          });
-        }
-      }
-      const confirmed=!checking && revision && scope.model?.split("|")[0]===revision.split("|")[0] ? scope.model : null;
+      observed=revision;
+      const confirmed=watch.observe(revision);
+      checking=watch.checking;
+      const issue=host.modelStatus(),statusChanged=lastIssue!==issue;
+      lastIssue=issue;
       extension?.sync(next,confirmed);
-      if (checking) {
-        panel.inert=actions.inert=true;
-        host.paint([]);
-        return;
-      }
-      panel.inert=actions.inert=busy;
-      if (item?.element===next?.element && confirmed===model) { host.repaint(); return; }
+      panel.inert=actions.inert=busy||checking;
+      if (item?.element===next?.element && confirmed===model && !statusChanged) { host.repaint(); return; }
       item=next;
       model=confirmed;
       current=item && records.get(item.element);
@@ -344,10 +366,11 @@
       else tools.replaceChildren(...tabs,button("Fokus",host.focus),positions);
       const position=node("div",null,"vp-heading");
       position.append(node("strong",item?.label || "Bauteil auswählen"),node("small",
-        [scope.name,item?.floor,model?"Stand "+model.split("|")[0]:"Abgleich offen",scope.edit?"":"Lesezugriff"].filter(Boolean).join(" · ")));
+        [scope.name,item?.floor,scope.demo?"":model?"Stand "+model.split("|")[0]:"Abgleich offen",scope.edit?"":"Lesezugriff"].filter(Boolean).join(" · ")));
       panel.append(position);
       if (!item || page===-1) {
-        panel.append(node("p","Im Grundriss, im 3D-Modell oder in der Objektliste ein Bauteil auswählen."));
+        if (host.hasModel?.()!==false)
+          panel.append(node("p","Im 3D-Modell oder in der Objektliste ein Bauteil auswählen."));
         if (mod.legend) panel.append(node("p",mod.legend));
         const saved=[...records].filter(([,r])=>r.version||r.dirty);
         if (saved.length) panel.append(node("h3","Positionen"));
@@ -465,7 +488,6 @@
       finally {setBusy(false);render();overlays();}
     }
     async function canLeave() {
-      if(editingAssembly)return false;
       if (busy || extension?.busy() || !host.canLeave()) {announce("Laufenden Vorgang zuerst abschließen.",true);return false;}
       if(extension?.flush) {
         try {await extension.flush();return !dirty()&&!extension?.busy();}
@@ -474,7 +496,7 @@
       return !dirty() || confirm("Ungespeicherte Fachwerte verwerfen und Bereich wechseln?");
     }
     window.addEventListener("beforeunload",event=>{
-      if (editingAssembly || (dirty() && !extension?.checkpoint?.()) || busy || extension?.busy()) {event.preventDefault();event.returnValue="";}
+      if ((dirty() && !extension?.checkpoint?.()) || busy || extension?.busy()) {event.preventDefault();event.returnValue="";}
     });
     window.addEventListener("message",async event=>{
       const {type,project:ref,context}=event.data||{},port=event.ports[0];
@@ -510,14 +532,15 @@
       const run=++loading;
       try {
         const {default:next}=await loadModule(context.id);
-        if (next.version!==1 || next.id!==context.id || loading!==run || busy || editingAssembly || (extension?.flush && dirty()) || extension?.busy() || !host.canLeave()) {
+        if (next.version!==1 || next.id!==context.id || loading!==run || busy || (extension?.flush && dirty()) || extension?.busy() || !host.canLeave()) {
           port.postMessage({ok:false});return;
         }
         const resumeTransfer=extension?.wantsTransfer?.();
+        watch?.cancel();lastIssue=null;
         extension?.destroy();extension=null;
         origin=event.origin;scope=context;mod=next;
         command=cached(scope,send);
-        if(assemblies)assemblies.hidden=false;
+        watch=watchRevision(host,scope,command);
         observed=undefined;checking=false;panel.inert=actions.inert=false;
         notice.hidden=true;
         records.clear();current=null;item=null;model=null;page=0;loadCase="all";
@@ -543,7 +566,10 @@
         port.postMessage({error:"Fehler beim Öffnen des Fachmoduls."});
       }
     });
-    return {sync,ready(){ready=true;signalReady();offer(host.revision(),true);}};
+    return {sync,ready(){ready=true;signalReady();offer(host.revision(),true);},
+      openCad(){
+        if(origin&&mod&&mod.id!=="cad")window.parent.postMessage({type:"vp:open-cad",project,discipline:mod.id},origin);
+      }};
   }
   window.VPWorkspace={mount};
 })();

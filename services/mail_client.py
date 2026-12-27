@@ -17,8 +17,9 @@ def call(project, operation, *, body=b"", grant=None, **claims):
     secret = os.environ.get("VECTOPLAN_MAIL_SECRET", "")
     if len(secret) < 32:
         raise RuntimeError("Mail service not configured")
+    if operation != "demo-page":
+        claims.update(project=project.public_id, name=project.name, org=organization(project))
     signed = URLSafeTimedSerializer(secret, salt="vectoplan-mail-v1").dumps(dict(
-        project=project.public_id, name=project.name, org=organization(project),
         operation=operation, digest=sha256(body).hexdigest(), **claims))
     headers = {"Content-Type":"application/json", "X-Project-Mail":signed}
     if grant:

@@ -136,13 +136,16 @@
   data-project-configured="{{ 'true' if _project_is_configured else 'false' }}"
   data-project-setup-status="{{ _project_setup_status|e }}"
   aria-label="Projekt-Navigation"
+  {% if not desktop_local|default(false) %}
   style="
     --vp-project-sidebar-width: {{ _default_width }}px;
     --vp-project-sidebar-min-width: {{ _min_width }}px;
     --vp-project-sidebar-max-width: {{ _max_width }}px;
     --vp-project-sidebar-collapsed-width: {{ _collapsed_width }}px;
   "
+  {% endif %}
  data-i18n-aria-label="server.app.partials.project_sidebar.aside_aria-label.projekt_navigation.47f9db68">
+  {% if not desktop_local|default(false) %}
   <script>
     (function restoreProjectSidebarBeforePaint(sidebar) {
       try {
@@ -172,6 +175,7 @@
       }
     })(document.currentScript.parentElement);
   </script>
+  {% endif %}
   <div
     id="vp-project-sidebar-panel"
     class="vp-project-sidebar__panel"
@@ -202,6 +206,7 @@
       </button>
     </header>
 
+    {% if not demo_sidebar|default(false) %}
     <section
       class="vp-project-sidebar__actions"
       data-project-sidebar-expanded-only
@@ -220,6 +225,7 @@
       </a>
 
     </section>
+    {% endif %}
 
     <div
       class="vp-project-sidebar__status"
@@ -429,6 +435,7 @@
       </div>
     </nav>
 
+    {% if not desktop_local|default(false) %}
     <footer
       class="vp-project-sidebar__footer"
       data-project-sidebar-footer
@@ -439,6 +446,7 @@
         <a href="/privacy" target="_top" data-platform-path="/privacy" data-i18n="vectoplan.server.app.partials.project_sidebar.a.datenschutz.dd6eb97d">Datenschutz</a>
       </nav>
     </footer>
+    {% endif %}
   </div>
 
   <div

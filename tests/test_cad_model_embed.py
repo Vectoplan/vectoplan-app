@@ -1,4 +1,5 @@
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
+from hashlib import sha256
 import hmac
 
 from services.workspace_embed_service import WORKSPACE_CAD2D, build_workspace_embed_result
@@ -17,7 +18,13 @@ def test_model_ticket_is_project_bound_and_not_in_query(monkeypatch):
     assert result.ok
     url = urlsplit(result.url)
     assert "cad_access" not in url.query and "test-model" not in result.url
-    mode, expires, signature = url.fragment.removeprefix("cad_access=").split(".")
+    grants = parse_qs(url.fragment)
+    assert "recipe_access" not in url.query
+    mode, expires, signature = grants["cad_access"][0].split(".")
+    scope, project, scope_mode, expiry, proof = grants["recipe_access"][0].split(".")
+    assert (project, scope_mode, expiry) == ("core-1", mode, expires)
+    assert proof == hmac.digest(b"test-model", f"cad-recipes-v1:{scope}.{project}.{mode}.{expires}".encode(), "sha256").hex()
+    assert scope == sha256(b"vectoplan-recipes-v1:project:core-1").hexdigest()
     assert mode == "rw"
     assert signature == hmac.digest(b"test-model", f"cad-model-v1:core-1:rw:{expires}".encode(), "sha256").hex()
 
@@ -48,6 +55,12 @@ def test_editor_grant_matches_signed_project_permissions(monkeypatch, role, allo
     ticket = parse_qs(url.query)["vp_access_ticket"][0].split(".")[0]
     assert json.loads(base64.urlsafe_b64decode(ticket+"=="))["core_project_id"] == "core-1"
     assert "cad_access" not in url.query
-    mode, expires, signature = url.fragment.removeprefix("cad_access=").split(".")
+    grants = parse_qs(url.fragment)
+    assert "recipe_access" not in url.query
+    mode, expires, signature = grants["cad_access"][0].split(".")
+    scope, project, scope_mode, expiry, proof = grants["recipe_access"][0].split(".")
+    assert (project, scope_mode, expiry) == ("core-1", mode, expires)
+    assert proof == hmac.digest(b"test-model", f"cad-recipes-v1:{scope}.{project}.{mode}.{expires}".encode(), "sha256").hex()
+    assert scope == sha256(b"vectoplan-recipes-v1:user:usr_test").hexdigest()
     assert mode == expected
     assert signature == hmac.digest(b"test-model", f"cad-model-v1:core-1:{expected}:{expires}".encode(), "sha256").hex()
