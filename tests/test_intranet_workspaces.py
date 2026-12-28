@@ -42,6 +42,38 @@ class IntranetWorkspaceTests(unittest.TestCase):
             self.assertEqual(events[-1], ("commit", True))
             mocks["ensure_project_chunk_link"].assert_called_once()
 
+            app.config["VECTOPLAN_APP_WAIT_FOR_WORKSPACE"] = True
+            mocks["_ensure_project_core_link_best_effort"].reset_mock()
+            with patch("services.mail_client.reserve") as reserve:
+                service.create_project({"name": "Cloud"}, user_id=1, provision_chunk=True, storage_only=True)
+                reserve.assert_not_called()
+            self.assertEqual(events[-1], ("commit", True))
+            mocks["ensure_project_chunk_link"].assert_called_once()
+            mocks["_ensure_project_core_link_best_effort"].assert_not_called()
+
+    def test_desktop_update_checks_permissions_and_skips_workspace_provisioning(self):
+        app = Flask(__name__)
+        row = service.Project(name="Test")
+        with app.app_context(), patch.multiple(
+            service, db=DEFAULT, require_persistent_actor=DEFAULT, require_actor_auth_user_id=DEFAULT,
+            require_project_permission=DEFAULT, _enrich_project_payload_with_mapbox=DEFAULT,
+            _ensure_project_cost_center=DEFAULT, get_or_create_project_conversation=DEFAULT,
+            serialize_project=DEFAULT, _record_project_event=DEFAULT, _db_flush_or_commit=DEFAULT,
+            _should_attempt_chunk_provision=DEFAULT, ensure_project_chunk_link=DEFAULT,
+            _ensure_project_core_link_best_effort=DEFAULT,
+        ) as mocks:
+            mocks["require_persistent_actor"].return_value = 1
+            mocks["require_actor_auth_user_id"].return_value = "test-user"
+            mocks["_should_attempt_chunk_provision"].return_value = True
+            service.update_project(row, {"description": "Cloud"}, user_id=1, storage_only=True)
+            mocks["require_project_permission"].assert_called_once()
+            mocks["_db_flush_or_commit"].assert_called_once_with(True)
+            mocks["ensure_project_chunk_link"].assert_not_called()
+            mocks["_ensure_project_core_link_best_effort"].assert_not_called()
+            service.update_project(row, {"description": "Web"}, user_id=1)
+            mocks["ensure_project_chunk_link"].assert_called_once()
+            mocks["_ensure_project_core_link_best_effort"].assert_called_once()
+
     def test_retry_selection_excludes_finished_and_recent_projects(self):
         class Project(declarative_base()):
             __tablename__ = "projects"

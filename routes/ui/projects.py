@@ -2920,6 +2920,70 @@ def _assert_project_view_allowed(project: Any, current_user: Mapping[str, Any]) 
 # Render helpers
 # ─────────────────────────────────────────────────────────────
 
+def _demo_projects():
+    from services.demo_publication import published_projects
+    projects = [{"slug": slug, "name": obj.name} for obj, slug in published_projects()]
+    if not projects:
+        projects.append({"slug": "demo_pavillon", "name": "Pavillon"})
+    return projects
+
+
+def _demo_workspace(guest_project, mode):
+    projects = _demo_projects()
+    selected = (request.view_args or {}).get("project_id")
+    project = next((p for p in projects if p["slug"] == selected), projects[0])
+    response = make_response(render_template(
+        "demo_workspace.html", selected=project, demo_sidebar=True,
+        project_sidebar={
+            "currentProjectId": project["slug"], "defaultCollapsed": True,
+            "storageKey": "vectoplan.demoSidebar.v1",
+            "items": [
+                {"public_id": p["slug"], "title": p["name"], "subtitle": "Demoprojekt",
+                 "isConfigured": True, "href": "/project=" + p["slug"] + "?mode=2d&allow_embed=1"}
+                for p in projects
+            ],
+        },
+        cad_base=_config_url("VECTOPLAN_CAD_PUBLIC_URL", "http://localhost:5104").rstrip("/"),
+        guest_id=guest_project.public_id, mode=request.args.get("mode") or mode,
+    ))
+    return _finalize_html_response(response, no_store=True, workspace_shell=True)
+
+
+@bp.get("/ui/demo/<slug>/mail")
+def demo_mail(slug):
+    from requests import RequestException
+    from services import mail_client
+
+    user = _current_user_payload(ensure=False)
+    if _is_access_blocked_context(user) or not _is_demo_context(user):
+        return _json_error("guest required", 403, code="guest_required")
+    project = next((p for p in _demo_projects() if p["slug"] == slug), None)
+    if not project:
+        return _json_error("Demo nicht verfügbar", 404, code="demo_unavailable")
+    try:
+        # Only the public display name is needed. Never issue a project or Filecloud grant.
+        return mail_client.call(None, "demo-page", name=project["name"])
+    except (RuntimeError, RequestException):
+        return Response("Das Projektpostfach ist vorübergehend nicht erreichbar.", 503, mimetype="text/plain")
+
+
+@bp.get("/ui/demo/<slug>/model")
+def demo_model(slug):
+    from services.demo_publication import published_projects, public_design
+    user = _current_user_payload(ensure=False)
+    if _is_access_blocked_context(user) or not _is_demo_context(user):
+        return _json_error("guest required", 403, code="guest_required")
+    for project, key in published_projects():
+        if key == slug:
+            try:
+                response = jsonify(model=public_design(project))
+                response.cache_control.no_store = True
+                return response
+            except Exception:
+                return _json_error("Modell derzeit nicht verfügbar", 503, code="demo_model_unavailable")
+    return _json_error("Demo nicht verfügbar", 404, code="demo_unavailable")
+
+
 def _render_project_shell(
     *,
     selected_project: Optional[Any],
@@ -2943,6 +3007,9 @@ def _render_project_shell(
 
         effective_current_user = _effective_current_user_for_access(current_user, access_context)
 
+        if (selected_project is not None and selected_project.is_demo
+                and _is_demo_context(effective_current_user)):
+            return _demo_workspace(selected_project, initial_workspace)
         conversation = _ensure_project_conversation(selected_project, current_user=effective_current_user)
 
         project_payload = _project_payload_for_template(
@@ -3049,7 +3116,7 @@ def _render_demo_shell_or_new(current_user: Mapping[str, Any]) -> Response:
     if _is_demo_context(current_user):
         demo_project = _load_current_demo_project()
         if demo_project is not None:
-            return _render_project_shell(selected_project=demo_project, is_new=False, initial_workspace="map")
+            return _render_project_shell(selected_project=demo_project, is_new=False, initial_workspace="2d")
 
     return _render_project_shell(selected_project=None, is_new=True)
 
@@ -3111,6 +3178,8 @@ def project_by_equals(project_id: str) -> Response:
                 return _render_demo_shell_or_new(current_user)
             return _render_project_shell(selected_project=None, is_new=True)
 
+        if _is_demo_context(current_user) and project_id.startswith("demo_"):
+            return _render_demo_shell_or_new(current_user)
         project = _load_selected_project(project_id)
 
         if project is None:
@@ -3185,6 +3254,10 @@ def project_workspace_by_equals(project_id: str, workspace: str) -> Response:
             return _blocked_response(current_user)
         if _is_new_project_identifier(project_id):
             return redirect(mobile_url("/project=new") if is_mobile_client(request) else "/project=new", code=302)
+        if _is_demo_context(current_user) and project_id.startswith("demo_"):
+            guest_project = _load_current_demo_project()
+            if guest_project is not None:
+                return _demo_workspace(guest_project, initial_workspace)
         project = _load_selected_project(project_id)
         if project is None:
             return _json_error(

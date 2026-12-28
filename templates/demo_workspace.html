@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="{{url_for('static', filename='css/project_sidebar.css')}}">
+  <title>VECTOPLAN · {{ selected.name }}</title>
+  <link rel="stylesheet" href="{{url_for('static', filename='css/demo_workspace.css')}}?v=sidebar2">
+  <script defer src="{{url_for('static', filename='js/demo_workspace.js')}}?v=cadviews1"></script>
+</head>
+<body data-mode="{{mode}}" data-cad="{{cad_base}}" data-guest="{{guest_id}}"
+      data-slug="{{selected.slug}}" data-name="{{selected.name}}">
+{% include 'partials/project_sidebar.html' %}
+<nav aria-label="Arbeitsbereiche">
+{% for key,label,icon in [
+('project','Projekt','M4 5h6l2 3h8v11H4z M8 13h8 M8 16h6'),
+('map','Karte','M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2z M9 3v15 M15 6v15'),
+('3d','3D','M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10'),
+('2d','CAD','M3 3v18h18z M7 12v5h5z M12 6l4-4 6 6-4 4z'),
+('lv','LV','M8 5H5v16h14V5h-3 M8 3h8v4H8z M9 12h6 M9 16h6'),
+('files','Dateien','M2 5h7l3 3h10v12H2z M2 11h20'),
+('mail','Mail','M2 5h20v14H2z M2 6l10 8L22 6'),
+('structural_calculation','Statik','M3 20h18 M12 20V4 M4 7h16 M4 7l-3 7h6z M20 7l-3 7h6z'),
+('energy_calculation','Energie','M14 2L5 14h6l-1 8 9-12h-6z'),
+('sound_protection_calculation','Schall','M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19 5q7 7 0 14')
+] %}
+<button data-tab="{{key}}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{icon}}"/></svg>{{label}}</button>
+{% endfor %}
+</nav>
+<main>
+  <iframe id="model" title="CAD und Fachplanung" allowfullscreen hidden></iframe>
+  <section id="project" hidden>
+    <small>DEMOPROJEKT</small><h1>{{selected.name}}</h1>
+    <p>Zeichne am Modell, prüfe es in 3D und wechsle zwischen den Fachbereichen. Deine Arbeit ist nur in diesem Tab sichtbar. Beim Neuladen startest du wieder mit dem veröffentlichten Stand.</p>
+    <button data-go="2d">CAD öffnen ↗</button>
+  </section>
+  <section id="files" hidden>
+    <small>DEMO · DATEIEN</small><h1>Projektdateien</h1>
+    <p>Probiere die Dateiablage aus. Deine Dateien bleiben in diesem Tab.</p>
+    <label>Dateien hinzufügen <input type="file" id="upload" multiple></label><ul id="documents"></ul>
+  </section>
+  <div id="status" role="status" hidden></div>
+</main>
+</body></html>

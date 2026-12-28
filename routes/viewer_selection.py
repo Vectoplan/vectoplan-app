@@ -809,7 +809,7 @@ def _merge_optional_state_into_selection(
         merged = dict(selection)
 
         for key in _OPTIONAL_NEUTRAL_KEYS:
-            if key in state and key not in merged:
+            if key in state and (key not in merged or key in {"last_map_selection", "last_map_selection_ts"}):
                 merged[key] = _json_safe(state.get(key))
 
         return merged
@@ -910,16 +910,25 @@ def _deep_merge_dict(base: Mapping[str, Any], patch: Mapping[str, Any], *, depth
         return dict(patch or {})
 
 
+def _locked_state(chat_id: str) -> Optional[ConversationState]:
+    # Mode changes and map edits share one JSON column. Read it under the same
+    # row lock so a concurrent workspace switch cannot restore an older map.
+    return (ConversationState.query.filter_by(conversation_id=chat_id, key="default")
+            .populate_existing().with_for_update().one_or_none())
+
+
 def _merge_state(chat_id: str, patch: Mapping[str, Any]) -> bool:
     try:
+        _locked_state(str(chat_id))
         ConversationState.merge_patch(str(chat_id), dict(patch))
         return True
 
     except Exception:
+        db.session.rollback()
         _log_warning("ConversationState.merge_patch failed; trying fallback", exc_info=True)
 
     try:
-        row = ConversationState.get_or_create(str(chat_id))
+        row = _locked_state(str(chat_id)) or ConversationState.get_or_create(str(chat_id))
         current = _safe_state_dict(row)
         merged = _deep_merge_dict(current, patch)
 
@@ -1033,6 +1042,7 @@ def _permission_context(project: Any) -> Dict[str, Any]:
             result.update(
                 {
                     "can_view": _safe_bool(data.get("can_view"), _safe_bool(permissions.get("view"), False)),
+                    "can_edit": _safe_bool(data.get("can_edit"), _safe_bool(permissions.get("edit"), False)),
                     "can_manage": _safe_bool(data.get("can_manage"), _safe_bool(permissions.get(PERMISSION_MANAGE), False)),
                     "role": data.get("role"),
                     "source": data.get("source", "project_permissions"),
@@ -1328,6 +1338,67 @@ def _handle_put_selection(chat_id: str) -> Response:
 # ─────────────────────────────────────────────────────────────
 # Routes
 # ─────────────────────────────────────────────────────────────
+
+def _valid_boundary(selection: Mapping[str, Any]) -> bool:
+    parcels = selection.get("parcels")
+    if not isinstance(parcels, list) or len(parcels) != 1 or not isinstance(parcels[0], dict):
+        return False
+    parcel = parcels[0]
+    geometry = parcel.get("geometry")
+    if (parcel.get("datasetId") != "vectoplan-sketch" or parcel.get("parcelId") != "site:boundary"
+            or not isinstance(geometry, dict) or geometry.get("type") != "Polygon"):
+        return False
+    rings = geometry.get("coordinates")
+    if not isinstance(rings, list) or len(rings) != 1:
+        return False
+    ring = rings[0]
+    return (isinstance(ring, list) and 4 <= len(ring) <= 499 and ring[0] == ring[-1]
+            and all(isinstance(point, list) and len(point) == 2
+                    and all(type(n) in (float, int) for n in point)
+                    and -180 <= point[0] <= 180 and -90 <= point[1] <= 90 for point in ring)
+            and len({tuple(point) for point in ring}) >= 3)
+
+
+@bp.post("/v1/projects/<project_id>/site-boundary")
+def save_site_boundary(project_id: str) -> Response:
+    """Confirm a sketch against the project's current map revision, independent of viewer mode."""
+    from time import time
+
+    project = resolve_project(project_id) if resolve_project else None
+    if not project or project.public_id != project_id or project.is_demo or project.archived_at:
+        return _json_error("Projekt nicht verfügbar.", 404)
+    access = _permission_context(project)
+    if not (access.get("persistent") and access.get("authenticated") and access.get("can_edit")) or access.get("demo_mode"):
+        return _json_error("Zum Speichern der Grenze ist Bearbeitungsrecht erforderlich.", 403)
+    data = _request_json()
+    selection = data.get("selection")
+    expected = data.get("revision")
+    if (not isinstance(selection, dict) or selection.get("projectPublicId") != project_id
+            or type(expected) is not int or expected < 0 or selection.get("revision") != expected + 1
+            or not _valid_boundary(selection)):
+        return _json_error("Grundstücksgrenze oder Projektbezug ungültig.", 400)
+    chat_id = project.conversation_id
+    conv = _get_conversation(chat_id) if chat_id else None
+    if not conv or str(conv.project_id) not in (str(project.id), project_id):
+        return _json_error("Das Projekt wurde gewechselt. Bitte neu laden.", 409)
+    selection = _json_safe(selection)
+    try:
+        row = _locked_state(chat_id) or ConversationState.get_or_create(chat_id, commit=False)
+        state = _safe_state_dict(row)
+        current = state.get("last_map_selection") or {}
+        if current == selection:
+            return _json_response({"ok": True, "persisted": True, "revision": selection["revision"]})
+        if (current.get("revision", 0) != expected or
+                any(p.get("datasetId") != "vectoplan-sketch" for p in current.get("parcels", []))):
+            return _json_error("Die Flurstücksauswahl hat sich geändert. Bitte das Projekt neu laden.", 409)
+        row.state = {**state, "last_map_selection": selection, "last_map_selection_ts": int(time() * 1000)}
+        db.session.commit()
+        return _json_response({"ok": True, "persisted": True, "revision": selection["revision"]})
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Failed to store project boundary")
+        return _json_error("Speichern fehlgeschlagen. Die Skizze bleibt zum erneuten Speichern geöffnet.", 500)
+
 
 @bp.route(
     "/v1/chats/<chat_id>/viewer/selection",

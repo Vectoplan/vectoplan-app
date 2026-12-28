@@ -2238,7 +2238,10 @@ def projects_create():
         data = _request_json({})
         user_id = _current_user_id_optional()
 
-        result = create_project_result(data, user_id=user_id)
+        result = create_project_result(
+            data, user_id=user_id,
+            storage_only=request.headers.get("X-Vectoplan-Project-Storage") == "cloud",
+        )
 
         return _saved_project_response(result)
 
@@ -2294,6 +2297,8 @@ def projects_update(project_id: str):
             project_id,
             data,
             user_id=user_id,
+            # A desktop data write should not start Chunk or Core on the storage host.
+            storage_only=request.headers.get("X-Vectoplan-Project-Storage") == "cloud",
         )
 
         return _saved_project_response(result)
@@ -2805,8 +2810,12 @@ def project_planning(project_id, discipline, operation):
 
 @bp.route("/ui/project/<project_id>/qs", methods=["GET", "POST"])
 def project_qs(project_id):
+    from flask import render_template
     from services import qs_client
     from requests import RequestException
+    embedded_page = request.method == "GET" and (
+        request.headers.get("Sec-Fetch-Dest") == "iframe" or request.args.get("allow_embed") == "1"
+    )
     try:
         error = _require_persistent_context()
         if error is not None:
@@ -2832,13 +2841,20 @@ def project_qs(project_id):
         if request.method == "GET" and request.headers.get("Sec-Fetch-Dest") == "document":
             from flask import redirect
             return redirect(_qs_editor_url(project.public_id))
-        return qs_client.call(project, actor=str(actor), edit=edit,
-                              manage=edit and access.get("can_manage") is True,
-                              grant=grant, body=request.get_data() if request.method == "POST" else b"")
+        response = qs_client.call(project, actor=str(actor), edit=edit,
+                                  manage=edit and access.get("can_manage") is True,
+                                  grant=grant, body=request.get_data() if request.method == "POST" else b"")
+        if not embedded_page or response.status_code < 500:
+            return response
+        status = response.status_code
     except PermissionDenied as exc:
         return _permission_error_response(exc)
-    except (RuntimeError, RequestException):
-        return _json_error("Qualitätssicherung nicht erreichbar.", 503)
+    except (RuntimeError, RequestException) as exc:
+        current_app.logger.warning("QS nicht erreichbar (%s)", type(exc).__name__)
+        if not embedded_page:
+            return _json_error("Qualitätssicherung nicht erreichbar.", 503)
+        status = 503
+    return render_template("qs_unavailable.html"), status, {"Cache-Control": "private, no-store"}
 
 
 @bp.route("/ui/project/<project_id>/mail", methods=["GET", "POST"])

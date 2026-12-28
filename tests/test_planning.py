@@ -120,6 +120,18 @@ def test_structural_sizing_time_budget(workspace,monkeypatch,changes,seconds):
     assert client.post(ROOT+"structure",json=body).status_code==200
 
 
+def test_progressive_structure_keeps_the_project_ticket(workspace,monkeypatch):
+    client,state=workspace
+    def reply(url,**kwargs):
+        body=kwargs["json"]
+        assert body["progressive"] and body["ticket"]!="a"*32
+        assert body["model"]==state.revision and body["project"]
+        return SimpleNamespace(status_code=200,headers={"Content-Type":"application/json"},content=b'{"pending":true}')
+    monkeypatch.setattr(planning.requests,"post",reply)
+    body=dict(version=0,model=state.revision,changes={},elements=[dict(id="D")],ticket="a"*32,progressive=True)
+    assert client.post(ROOT+"structure",json=body).json["pending"]
+
+
 def test_window_trial_is_a_revision_bound_preview(workspace,monkeypatch):
     client,state=workspace
     sent=[]

@@ -286,6 +286,7 @@
   <script>
     (function () {
       try {
+        if (window.self !== window.top) document.documentElement.classList.add("vp-embedded");
         var setVh = function () {
           var vh = (window.innerHeight || document.documentElement.clientHeight || 0) * 0.01;
           document.documentElement.style.setProperty("--vh", vh + "px");
@@ -301,7 +302,7 @@
   </script>
 
   <link rel="stylesheet" href="{{ url_for('static', filename='css/site-boundary.css') }}?v=2">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/chat.css') }}?v={{ chat_id_s }}-rail-light-20261213-1">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/chat.css') }}?v={{ chat_id_s }}-workspace-20261226-1">
   {% if not mobile_client %}<link rel="stylesheet" href="{{ url_for('static', filename='css/project_sidebar.css') }}?v={{ chat_id_s }}-mobile-shell-20260818-1">{% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/project_workspace.css') }}?v={{ project_public_id|default('new', true) }}-mobile-dashboard-20260913-3">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/notice_stream.css') }}?v={{ project_public_id|default('new', true) }}">
@@ -844,6 +845,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3Z"/><path d="M9 20v-8h6v8"/></svg>
       </a>
       {% endif %}
+      {% block workspace_rail scoped %}
       <nav class="workspace-rail" aria-label="Projektfunktionen" data-i18n-aria-label="server.app.chat_viewer.nav_aria-label.projektfunktionen.ad58b5c8">
         <div role="group" aria-label="Arbeitsbereich wechseln" class="mode-group" data-i18n-aria-label="server.app.chat_viewer.div_aria-label.arbeitsbereich_wechseln.e0c6513d">
           <button id="modeProjectBtn"
@@ -1008,6 +1010,7 @@
           </button>
         </div>
       </nav>
+      {% endblock workspace_rail %}
 
       <iframe id="viewer-frame"
               class="viewer-iframe is-workspace-active"
@@ -1031,6 +1034,7 @@
               fetchpriority="high"
               loading="eager"></iframe>
 
+      <div id="workspaceStatus" class="hidden" role="status" aria-live="polite"></div>
       {% with loading_hidden=true %}{% include "planning_loading.html" %}{% endwith %}
       <div class="overlay" aria-hidden="true"></div>
     </aside>
@@ -1043,7 +1047,7 @@
   {% endif %}
   <script src="{{ url_for('static', filename='js/chat/icon_tooltips.js') }}?v={{ chat_id_s }}-icon-tooltips-20260730"></script>
   <script defer src="{{ url_for('static', filename='js/chat/project_clock.js') }}?v=20261217-2"></script>
-  <script defer src="{{ url_for('static', filename='js/chat/planning-bridge.js') }}?v=16"></script>
-  <script type="module" src="{{ url_for('static', filename='js/chat/main.js') }}?v={{ chat_id_s }}-planning-20261217-2"></script>
+  <script defer src="{{ url_for('static', filename='js/chat/planning-bridge.js') }}?v=18"></script>
+  <script type="module" src="{{ url_for('static', filename='js/chat/main.js') }}?v={{ chat_id_s }}-planning-paths-20261221-4"></script>
 </body>
 </html>

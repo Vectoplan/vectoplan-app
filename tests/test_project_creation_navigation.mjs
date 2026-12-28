@@ -138,6 +138,7 @@ test("project workspace mode swaps only the viewer frame to projectUrl", async (
   const activations = [];
   const relays = [];
   const setWorkspaceMode = loadFunction(shellSource, "setWorkspaceMode", {
+    window: {},
     normalizeMode: (mode) => mode,
     isWorkspaceModeAllowed: () => true,
     showStatus() {},

@@ -420,6 +420,17 @@
     })();
   </script>
 
+  {% if can_publish_demo|default(false) and _visibility_can_write %}
+  <label style="display:flex;align-items:flex-start;gap:12px;padding:16px;margin-top:12px;border:1px solid #aac5f8;border-radius:12px;background:#f4f8ff;cursor:pointer">
+    <input id="projectPublishDemo" type="checkbox" style="width:18px;height:18px;accent-color:#175bfa;flex-shrink:0"
+           {% if demo_published %}checked{% endif %}>
+    <span><strong>Als Demoprojekt freigeben</strong><br>
+      Name und gespeichertes CAD-Modell sind unabhängig von der Sichtbarkeit des Originals öffentlich.
+      Gäste arbeiten in eigenen Kopien. Beim Neuladen gehen ihre Änderungen verloren.
+      Dateien und E-Mails bleiben privat.</span>
+  </label>
+  {% endif %}
+
   <noscript>
     <div class="vp-project-field">
       <label class="vp-project-label" for="projectVisibilityFallback" data-i18n="vectoplan.server.app.viewer.partials.project_visibility.label.sichtbarkeit.5c460f76">Sichtbarkeit</label>

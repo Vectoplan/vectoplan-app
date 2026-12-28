@@ -1,11 +1,13 @@
 from pathlib import Path
 from types import SimpleNamespace
+import pytest
 from flask import Flask, Response
 from routes import projects_api as api
 from services import qs_client
 
 
-def test_qs_gateway_only_real_project_members(monkeypatch):
+@pytest.fixture
+def qs_project(monkeypatch):
     app = Flask(__name__, template_folder=str(Path(__file__).resolve().parents[1] / "templates"))
     app.testing = True
     app.register_blueprint(api.bp)
@@ -21,12 +23,16 @@ def test_qs_gateway_only_real_project_members(monkeypatch):
     monkeypatch.setattr(api,"_workspace_filecloud_grant",lambda *a:"temporary")
     monkeypatch.setattr(api,"_project_read_only",lambda *a:False)
     monkeypatch.setattr(api,"list_projects_result",lambda **kw:SimpleNamespace(ok=True,payload={"items":[project]}))
+    return app.test_client(), project, access
+
+
+def test_qs_gateway_only_real_project_members(monkeypatch, qs_project):
+    client, project, access = qs_project
     calls = []
     def relay(project, **values):
         calls.append(values)
         return Response("ok")
     monkeypatch.setattr(qs_client,"call",relay)
-    client = app.test_client()
     path = "/ui/project/p/qs"
     assert "/editor/project=p/qs?wiki=pcc" in client.get("/ui/qs?wiki=pcc").text
     assert client.get(path,headers={"Sec-Fetch-Dest":"document"}).location.endswith("/editor/project=p/qs")
@@ -40,3 +46,20 @@ def test_qs_gateway_only_real_project_members(monkeypatch):
     assert client.get(path).status_code==403
     project.is_demo=True
     assert client.get(path).status_code==404
+
+
+@pytest.mark.parametrize("upstream", [False, True])
+def test_qs_outage_shows_retry_in_frame_and_json_for_api(monkeypatch, qs_project, upstream):
+    client, _, _ = qs_project
+    monkeypatch.delenv("VECTOPLAN_QS_GATEWAY", raising=False)
+    if upstream:
+        monkeypatch.setattr(qs_client, "call", lambda *a, **kw: Response(
+            '{"message":"internal"}', status=503, content_type="application/json"))
+    path = "/ui/project/p/qs"
+    frame = client.get(path, headers={"Sec-Fetch-Dest": "iframe"})
+    assert frame.status_code == 503 and frame.mimetype == "text/html"
+    assert "Qualitätssicherung" in frame.text and "Erneut laden" in frame.text
+    assert "internal" not in frame.text and frame.cache_control.no_store
+    assert client.get(path).is_json
+    api_response = client.post(path, json={"action": "demand"})
+    assert api_response.status_code == 503 and api_response.is_json

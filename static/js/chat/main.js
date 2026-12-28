@@ -11,7 +11,7 @@
 // - no visible chat UI, no composer, no transcript, no chat drawer
 
 import { $, uiState } from "./core.js";
-import { boundaryDialog } from "./site-boundary.mjs?v=20261214-3";
+import { boundaryDialog } from "./site-boundary.mjs?v=20261221-zoom";
 import { getConfig } from "./api.js";
 import { loadVersions } from "./versions.js";
 import { createVergabeSetup } from "./vergabe-setup.js";
@@ -493,25 +493,10 @@ function tabEnabled(mode, fallback = false) {
   }
 }
 
-function buttonForMode(mode) {
-  try {
-    const normalized = normalizeMode(mode);
-    const id = MODE_TO_BUTTON_ID[normalized];
-    return id ? $(id) : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-function buttonWorkspacePath(mode) {
-  try {
-    const btn = buttonForMode(mode);
-    if (!btn || !btn.dataset) return "";
-
-    return String(btn.dataset.workspacePath || "").trim();
-  } catch (_) {
-    return "";
-  }
+function workspaceTabPath(mode) {
+  // The buttons mirror this configuration. Reading their last rendered path
+  // would keep the pre-save chat URL after a project is created in place.
+  return String(tabConfig(mode).path || "").trim();
 }
 
 
@@ -688,7 +673,7 @@ function projectUrl() {
     const fallback = DEFAULT_PROJECT_ROUTE;
 
     const candidate =
-      buttonWorkspacePath("project") ||
+      workspaceTabPath("project") ||
       pathValue("projectPagePath") ||
       pathValue("projectUrl") ||
       cfgValue("projectPagePath") ||
@@ -708,7 +693,7 @@ function editorUrl() {
     const fallback = routeForProject("editor3d") || projectUrl();
 
     const candidate =
-      buttonWorkspacePath("3d") ||
+      workspaceTabPath("3d") ||
       pathValue("editor3dPagePath") ||
       pathValue("editorPagePath") ||
       pathValue("initialEditorUrl") ||
@@ -730,7 +715,7 @@ function mapUrl() {
     const fallback = routeForProject("map") || projectUrl();
 
     const candidate =
-      buttonWorkspacePath("map") ||
+      workspaceTabPath("map") ||
       pathValue("mapPagePath") ||
       cfgValue("mapPagePath") ||
       dataValue("mapPagePath") ||
@@ -747,7 +732,7 @@ function twoDPageUrl() {
     const fallback = routeForProject("cad2d") || projectUrl();
 
     const candidate =
-      buttonWorkspacePath("2d") ||
+      workspaceTabPath("2d") ||
       pathValue("cad2dPagePath") ||
       cfgValue("cad2dPagePath") ||
       dataValue("cad2dPagePath") ||
@@ -764,7 +749,7 @@ function adminUrl() {
     const fallback = routeForProject("admin") || projectUrl();
 
     const candidate =
-      buttonWorkspacePath("admin") ||
+      workspaceTabPath("admin") ||
       pathValue("adminPagePath") ||
       cfgValue("adminPagePath") ||
       dataValue("adminPagePath") ||
@@ -781,7 +766,7 @@ function lvUrl() {
     const fallback = routeForProject("lv") || projectUrl();
 
     const candidate =
-      buttonWorkspacePath("lv") ||
+      workspaceTabPath("lv") ||
       pathValue("lvPagePath") ||
       cfgValue("lvPagePath") ||
       dataValue("lvPagePath") ||
@@ -798,7 +783,7 @@ function versionsPageUrl() {
     const fallback = routeForProject("versions") || projectUrl();
 
     const candidate =
-      buttonWorkspacePath("versions") ||
+      workspaceTabPath("versions") ||
       pathValue("versionsPagePath") ||
       cfgValue("versionsPagePath") ||
       dataValue("versionsPagePath") ||
@@ -828,7 +813,7 @@ function projectServiceUrl(mode, pathKey, routeSuffix) {
   try {
     const fallback = routeForProject(routeSuffix) || projectUrl();
     const candidate =
-      buttonWorkspacePath(mode) ||
+      workspaceTabPath(mode) ||
       pathValue(pathKey) ||
       cfgValue(pathKey) ||
       dataValue(pathKey.charAt(0).toLowerCase() + pathKey.slice(1)) ||
@@ -1058,6 +1043,18 @@ function updateAppConfigProject(project, detail = {}) {
     }
 
     const workspacePaths = window.APP_CONFIG.workspacePaths;
+    // In-place creation starts with a temporary chat. Rebind both reads and
+    // writes to the saved project before the user switches to CAD or Map.
+    if (publicId !== "new" && !window.APP_CONFIG.demoMode) {
+      workspacePaths.projectApiPath = window.APP_CONFIG.projectApiPath = "/v1/projects/" + encodedPublicId;
+      const chat = p.conversation_id || p.conversationId;
+      if (chat && window.APP_CONFIG.persistent) {
+        window.APP_CONFIG.chatId = chat;
+        const path = "/v1/chats/" + encodePathPart(chat) + "/viewer/selection";
+        workspacePaths.stateGetPath = window.APP_CONFIG.stateGetPath = path;
+        workspacePaths.statePutPath = window.APP_CONFIG.statePutPath = path;
+      }
+    }
 
     const projectPath = paths.projectPagePath || paths.projectUrl || (publicId && publicId !== "new" ? `/ui/project/${encodedPublicId}/project` : DEFAULT_PROJECT_ROUTE);
     const editorPath = paths.editor3dPagePath || paths.editorPagePath || paths.initialEditorUrl || (publicId && publicId !== "new" ? `/ui/project/${encodedPublicId}/editor3d` : "");
@@ -1108,6 +1105,11 @@ function updateAppConfigProject(project, detail = {}) {
       window.APP_CONFIG.cad2dPagePath = cad2dPath;
       workspacePaths.cad2dPagePath = cad2dPath;
     }
+    // The creation shell has a chat-based fallback. Planning needs the
+    // signed CAD frame of the saved project, even before the first reload.
+    const cadEmbedPath = publicId && publicId !== "new"
+      ? paths.cadEmbedJsonPath || `/ui/project/${encodedPublicId}/cad-embed.json` : "";
+    window.APP_CONFIG.cadEmbedJsonPath = workspacePaths.cadEmbedJsonPath = cadEmbedPath;
 
     if (lvPath) {
       window.APP_CONFIG.lvPagePath = lvPath;
@@ -1190,6 +1192,11 @@ function updateAppConfigProject(project, detail = {}) {
       entitlements.map((value) => String(value)).includes("cloud_access")
     );
     const memberServiceEnabled = enabled && authenticated && persistentUser && projectCanView && !publicViewerAccess && !demoUser;
+    window.APP_CONFIG.planningMember = memberServiceEnabled;
+    if (memberServiceEnabled && (projectAccess.can_edit ?? projectPermissions.edit) != null) {
+      window.APP_CONFIG.canEditProject = boolFromValue(projectAccess.can_edit ?? projectPermissions.edit, false);
+      window.APP_CONFIG.readOnly = !window.APP_CONFIG.canEditProject || boolFromValue(projectAccess.read_only, false);
+    }
     const filesEnabled = memberServiceEnabled && cloudEnabled;
 
     ensureWorkspaceTabConfig("project", {
@@ -1506,6 +1513,7 @@ function handleProjectSaved(detail = {}, eventType = "vectoplan:project:saved") 
     if (project) {
       updateAppConfigProject(project, detail);
       setProjectDataset(project, detail);
+      if (typeof refreshParcelProject === "function") refreshParcelProject();
     }
 
     syncWorkspaceGating({ fallbackToProject: false });
@@ -2080,7 +2088,7 @@ function workspaceModeDisabledMessage(mode) {
 
 function syncWorkspaceButtonPaths() {
   try {
-    const paths = {
+    const paths = projectExists() ? {
       project: projectUrl(),
       map: mapUrl(),
       "3d": editorUrl(),
@@ -2092,17 +2100,13 @@ function syncWorkspaceButtonPaths() {
       structural_calculation: structuralCalculationUrl(),
       energy_calculation: energyCalculationUrl(),
       sound_protection_calculation: soundProtectionCalculationUrl(),
-    };
+    } : { project: projectUrl() };
 
     for (const [mode, id] of Object.entries(MODE_TO_BUTTON_ID)) {
       const btn = $(id);
       if (!btn || !btn.dataset) continue;
 
-      const path = paths[mode] || "";
-      if (path) {
-        btn.dataset.workspacePath = path;
-      }
-
+      btn.dataset.workspacePath = paths[mode] || "";
       btn.dataset.workspaceKey = canonicalTabKey(mode);
     }
   } catch (_) {}
@@ -2231,7 +2235,7 @@ async function setWorkspaceMode(mode, options = {}) {
         new URLSearchParams(location.search).get("planning") !== "legacy") {
       planningNavigation ||= window.VPPlanning({
         frame: () => planningFrame, projectId: projectPublicId, resolveCad: resolve2dUrl,
-        allowed: isWorkspaceModeAllowed, status: showStatus,
+        allowed: isWorkspaceModeAllowed, status: showStatus, openCad: () => setWorkspaceMode("2d"),
         load: mountPlanningFrame, preload: mountPlanningFrame,
         loading(id) {
           const panel=$("cad-load-panel");
@@ -3124,6 +3128,7 @@ function wire2dEventBridge() {
 
 /* Project-scoped parcel selection bridge: Map <-> App state <-> 3D editor. */
 
+let refreshParcelProject;
 function wireParcelSelectionBridge() {
   try {
     if (window.__VECTOPLAN_PARCEL_SELECTION_BRIDGE_WIRED__) return;
@@ -3415,8 +3420,23 @@ function wireParcelSelectionBridge() {
       next.parcelGridState = null;
       const catalogue = availableParcels.filter(p => p.datasetId !== "vectoplan-sketch");
       next.adjacentParcels = adjacentParcelsFor(next.parcels, catalogue);
-      if (!await persistSelection(next))
-        throw Error("Grenze konnte nicht gespeichert werden. Bitte erneut versuchen.");
+      const endpoint = "/v1/projects/" + encodeURIComponent(next.projectPublicId) + "/site-boundary";
+      const body = JSON.stringify({selection:next, revision});
+      selectionPersistQueue = selectionPersistQueue.catch(() => undefined).then(async () => {
+        let response;
+        try {
+          response = await fetch(endpoint, {
+            method:"POST", credentials:"same-origin", cache:"no-store", redirect:"error",
+            headers:{"Content-Type":"application/json", "Accept":"application/json"}, body,
+          });
+        } catch {
+          throw Error("Keine Verbindung zum Projekt. Bitte die Skizze erneut übernehmen.");
+        }
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result?.persisted || result.revision !== next.revision)
+          throw Error(result?.message || "Speicherung nicht bestätigt. Bitte die Anmeldung prüfen und erneut versuchen.");
+      });
+      await selectionPersistQueue;
       if (serial !== localMutationSerial)
         throw Error("Die Auswahl wurde zwischenzeitlich geändert. Bitte die Karte prüfen.");
       if (!currentSelection.projectCoordinate) void persistProjectCoordinate(coordinate);
@@ -3431,7 +3451,8 @@ function wireParcelSelectionBridge() {
         showStatus("Grundstück konnte nicht geladen werden. Bitte das Projekt neu laden.");
         return;
       }
-      const available = selectionLoaded && projectPublicId() !== "new" && maySketch() &&
+      const available = selectionLoaded && window.APP_CONFIG?.canEditProject !== false &&
+        !window.APP_CONFIG?.readOnly && projectPublicId() !== "new" && maySketch() &&
         (editing || mode === "map") && isWorkspaceModeAllowed(mode);
       if (!available) { boundary?.close(); return; }
       if (!explicit && (!editing || currentSelection.parcels.length)) return;
@@ -3695,7 +3716,9 @@ function wireParcelSelectionBridge() {
       } catch (_) {}
     });
 
-    void (async () => {
+    let loadedProject, hydrationRun = 0;
+    async function hydrateSelection() {
+      const run = ++hydrationRun;
       const hydrationMutationSerial = localMutationSerial;
       try {
         const statePath = pathValue("stateGetPath") || cfgValue("stateGetPath");
@@ -3712,17 +3735,32 @@ function wireParcelSelectionBridge() {
         });
         if (response.ok) {
           const payload = await response.json();
+          if (run !== hydrationRun) return;
           selectionFailed = payload.ok === false;
           selectionLoaded = !selectionFailed && payload.ephemeral !== true;
           const selectionState = payload?.selection || payload?.viewer_selection || payload || {};
           if (localMutationSerial === hydrationMutationSerial) {
             currentSelection = normalizedSelection(selectionState.last_map_selection || selectionState);
           }
-        } else selectionFailed = true;
-      } catch (_) { selectionFailed = true; }
+        } else if (run === hydrationRun) selectionFailed = true;
+      } catch (_) { if (run === hydrationRun) selectionFailed = true; }
+      if (run !== hydrationRun) return;
       hydrated = true;
       broadcastSelection();
-    })();
+    }
+    refreshParcelProject = () => {
+      const key = projectPublicId() + "|" + pathValue("stateGetPath");
+      if (loadedProject === key) return;
+      loadedProject = key;
+      localMutationSerial++;
+      boundary?.close();
+      boundary = null;
+      currentSelection = emptySelection();
+      availableParcels = [];
+      selectionLoaded = selectionFailed = hydrated = false;
+      void hydrateSelection();
+    };
+    refreshParcelProject();
   } catch (_) {}
 }
 
@@ -3808,7 +3846,7 @@ function wireEditorEventBridge() {
 
 function showStatus(message) {
   try {
-    const box = $("systemAlert");
+    const box = $("workspaceStatus") || $("systemAlert");
     if (!box) {
       if (message) {
         try {

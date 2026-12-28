@@ -2,6 +2,7 @@ import {mountBoundaryMap} from "./boundary-map.mjs";
 import {area,cleanRing,localFrame,match,transform} from "./boundary-geometry.mjs";
 const fmt=(x,n=1)=>x.toLocaleString("de-DE",{minimumFractionDigits:n,maximumFractionDigits:n});
 const rad=Math.PI/180;
+const minZoom=12, maxZoom=22, initialZoom=19;
 const markup=`
   <header><div><small>PROJEKT · LAGEPLAN</small><h2 id="boundary-title">Grundstück festlegen</h2></div>
     <button type="button" data-map>Karte öffnen</button></header>
@@ -25,7 +26,7 @@ const markup=`
         <button data-locate>Position anzeigen</button>
       </div>
       <h3>1 · Grobe Grenze</h3>
-      <p>Ecken auf der Karte anklicken. Punkte lassen sich ziehen. Die letzte Kante schließt automatisch.</p>
+      <p>Mit dem Mausrad zoomen und die Karte durch Ziehen verschieben. Ecken anklicken und bei Bedarf ziehen. Die letzte Kante schließt automatisch.</p>
       <div class="boundary-actions"><button data-undo>Zurück</button><button data-clear>Neu zeichnen</button></div>
       <h3>2 · Zeichnung einpassen</h3>
       <p>Optional, auch später über „Optionen“ im CAD. Die Datei bleibt im Browser.</p>
@@ -58,6 +59,8 @@ export function boundaryDialog({save,goMap,rendererUrl,projectId}){
   let rings=[],matchList=[],precise=null;
   const scale=()=>156543.03392804097*Math.cos(coordinate.latitude*rad)/2**zoom;
   const pos=([x,y])=>[(x-center[0])/scale()+svg.clientWidth/2,(center[1]-y)/scale()+svg.clientHeight/2];
+  const zoomIn=el("[data-in]"),zoomOut=el("[data-out]");
+  let wheelPixels=0,lastWheel=0;
   let map;
   function releaseMap(){
     map?.destroy();
@@ -65,23 +68,25 @@ export function boundaryDialog({save,goMap,rendererUrl,projectId}){
   }
   dialog.onclose=()=>{if(!dialog.open)releaseMap()};
   function tileView(){
+    zoomIn.disabled=!frame||zoom>=maxZoom;
+    zoomOut.disabled=!frame||zoom<=minZoom;
     if(!frame||!dialog.open)return;
     map ||= mountBoundaryMap(tiles,el(".boundary-notice span"),el("[data-retry]"),rendererUrl,projectId);
     map.update(coordinate,zoom,center[0]/scale(),center[1]/scale());
     const [x,y]=pos([0,0]);
     tiles.style.backgroundPosition=x+"px "+y+"px";
     tiles.style.backgroundSize=10/scale()+"px "+10/scale()+"px";
-    const length=[1,2,5,10,20,50,100,200,500,1000].find(x=>x/scale()>54)||1000;
+    const length=[0.1,0.2,0.5,1,2,5,10,20,50,100,200,500,1000,2000].find(x=>x/scale()>54)||2000;
     el(".boundary-scale").style.width=length/scale()+"px";el(".boundary-scale").textContent=length+" m";
   }
   function fit(){
     if(!frame)return;
     const all=[...points,...(precise||[])];
-    center=[0,0];zoom=19;
+    center=[0,0];zoom=initialZoom;wheelPixels=0;
     if(all.length){
       const ext=[0,1].map(k=>[Math.min(...all.map(p=>p[k])),Math.max(...all.map(p=>p[k]))]);
       center=ext.map(([a,b])=>(a+b)/2);
-      while(zoom>12&&all.some(p=>pos(p).some((v,i)=>v<22||v>[svg.clientWidth,svg.clientHeight][i]-22)))zoom--;
+      while(zoom>minZoom&&all.some(p=>pos(p).some((v,i)=>v<22||v>[svg.clientWidth,svg.clientHeight][i]-22)))zoom--;
     }
     tileView();draw();
   }
@@ -189,8 +194,30 @@ export function boundaryDialog({save,goMap,rendererUrl,projectId}){
     drag=null;draw();
   };
   svg.onpointercancel=()=>{drag=null};
-  el("[data-in]").onclick=()=>{if(frame){zoom=Math.min(19,zoom+1);tileView();draw()}};
-  el("[data-out]").onclick=()=>{if(frame){zoom=Math.max(12,zoom-1);tileView();draw()}};
+  function zoomBy(step,anchor=center){
+    if(!frame||busy||drag)return;
+    const next=Math.max(minZoom,Math.min(maxZoom,zoom+step));
+    if(next===zoom)return;
+    // Keep the same ground point under the pointer. The sketch stays in metres.
+    center=center.map((v,i)=>anchor[i]+(v-anchor[i])*2**(zoom-next));
+    zoom=next;
+    tileView();draw();
+  }
+  svg.addEventListener("wheel",e=>{
+    if(!frame||!e.deltaY)return;
+    e.preventDefault();
+    if(busy||drag)return;
+    // Accumulate small trackpad deltas, but never skip several levels in one notch.
+    const dy=e.deltaY*(e.deltaMode===1?20:e.deltaMode===2?svg.clientHeight:1);
+    if(e.timeStamp-lastWheel>200||dy*wheelPixels<0)wheelPixels=0;
+    lastWheel=e.timeStamp;
+    wheelPixels+=dy;
+    if(Math.abs(wheelPixels)<48)return;
+    zoomBy(-Math.sign(wheelPixels),cursor(e));
+    wheelPixels=0;
+  },{passive:false});
+  zoomIn.onclick=()=>zoomBy(1);
+  zoomOut.onclick=()=>zoomBy(-1);
   el("[data-fit]").onclick=fit;
   el("[data-undo]").onclick=()=>{points.pop();draw()};
   el("[data-clear]").onclick=()=>{points=[];resetImport();draw()};

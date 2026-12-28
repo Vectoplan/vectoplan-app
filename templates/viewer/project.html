@@ -620,7 +620,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
 
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/project_workspace.css') }}?v={{ _project_public_id|default('new', true)|e }}-project-time-20261213-2">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/project_workspace.css') }}?v={{ _project_public_id|default('new', true)|e }}-project-time-20261213-2-demo-1">
 
   <script>
     (function () {
@@ -819,6 +819,7 @@
     data-project-chunk-fallback-used="{{ 'true' if _chunk_fallback_used else 'false' }}"
   >
     {% if not _viewer_landing %}
+    {% block project_heading scoped %}
     <section class="vp-project-hero" aria-labelledby="projectWorkspaceTitle">
       <div class="vp-project-hero__content">
         <div class="vp-project-hero__eyebrow">
@@ -878,6 +879,7 @@
         {% endif %}
       </div>
     </section>
+    {% endblock project_heading %}
 
     {% if _auth_unavailable %}
       <section class="vp-project-alert vp-project-alert--error" role="alert" aria-live="assertive" data-project-auth-unavailable-alert>
@@ -1080,6 +1082,7 @@
             <div class="vp-project-settings__content">
         {% endif %}
 
+        {% block project_basics scoped %}
         <section class="vp-project-card" aria-labelledby="projectBasicsTitle">
           <header class="vp-project-card__header">
             <div>
@@ -1142,6 +1145,7 @@
 
 
         {% include "viewer/partials/project_address.html" %}
+        {% endblock project_basics %}
         {% include "viewer/partials/project_visibility.html" %}
 
         {% if _show_management_sections %}
@@ -1199,10 +1203,10 @@
   </main>
 
   {% if _form_can_edit and not _is_new and not _demo_mode %}
-  <script defer src="{{ url_for('static', filename='js/project/project_time.js') }}?v={{ _project_public_id|default('new', true)|e }}-project-time-20261213-2"></script>
+  <script defer src="{{ url_for('static', filename='js/project/project_time.js') }}?v={{ _project_public_id|default('new', true)|e }}-project-time-20261213-2-demo-1"></script>
   {% endif %}
   {% if not _viewer_landing %}
-  <script src="{{ url_for('static', filename='js/project/project_form.js') }}?v={{ _project_public_id|default('new', true)|e }}-project-time-20261213-2"></script>
+  <script src="{{ url_for('static', filename='js/project/project_form.js') }}?v={{ _project_public_id|default('new', true)|e }}-project-time-20261213-2-demo-1"></script>
   {% endif %}
 
   {% if _show_management_sections %}
